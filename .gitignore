@@ -1,0 +1,9 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+Beispielfotos/
+.vscode/
+xcuserdata/
+launcher.json
+__pycache__/

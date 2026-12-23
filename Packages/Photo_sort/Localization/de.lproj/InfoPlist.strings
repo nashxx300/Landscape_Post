@@ -1,0 +1,5 @@
+"NSDesktopFolderUsageDescription" = "Photo_sort zeigt und ordnet Fotos in den Ordnern, die Sie öffnen.";
+"NSDocumentsFolderUsageDescription" = "Photo_sort zeigt und ordnet Fotos in den Ordnern, die Sie öffnen.";
+"NSDownloadsFolderUsageDescription" = "Photo_sort zeigt und ordnet Fotos in den Ordnern, die Sie öffnen.";
+"NSRemovableVolumesUsageDescription" = "Photo_sort liest Fotos von Speicherkarten und externen Laufwerken.";
+"NSNetworkVolumesUsageDescription" = "Photo_sort liest und ordnet Fotos auf Netzlaufwerken.";
