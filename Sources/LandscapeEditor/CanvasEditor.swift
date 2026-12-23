@@ -200,9 +200,34 @@ public final class CanvasEditor {
         case rotate(Double, Adjustment), feather(Double, Adjustment)
     }
 
+    /// Warum das gewählte Werkzeug auf der gewählten Ebene nichts bewirkt; nil = es wirkt. Die Werkzeugoptionen zeigen
+    /// es, bevor man vergeblich malt.
+    public var toolHint: String? {
+        guard let a = layers.current else {
+            return tool == .erase ? tr("Radieren wirkt auf eine Ebene: erst in „Ebenen & Masken“ eine wählen") : nil
+        }
+        switch tool {
+        case .hand: return nil
+        case .brush where a.kind == .repair: return tr("Reparaturebene: mit Q reparieren")
+        case .erase where a.kind == .repair: return tr("Reparaturebene: letzten Strich im Panel entfernen")
+        case .select where a.kind == .repair || a.kind.hasPaint: return tr("Objekt auswählen: erst eine Anpassungsebene wählen")
+        case .linear where a.kind == .glow: return tr("Glow hat keinen Verlauf – mit Radial (T) Mitte und Größe setzen")
+        case .linear, .radial, .repair:
+            // Diese Werkzeuge legen auf einer unpassenden Ebene selbst eine neue an.
+            if (a.kind == .repair) != (tool == .repair) { return nil }
+        case .pipette where pipetteMode != .hue && a.kind.isSpecial: return ToolAvailability.notOnSpecialLayer.lockedHint
+        default: break
+        }
+        if layers.isOff(a) { return tr("Diese Ebene oder ihre Gruppe ist ausgeschaltet: erst in der Liste das Häkchen setzen") }
+        if tool == .brush, a.paintingAddsNothing {
+            return tr("Malen holt hier nur Wegradiertes zurück. Frei malen: Maske → „Nur gemalt“ oder eine neue leere Ebene")
+        }
+        return nil
+    }
+
     /// Ebene, auf die das Werkzeug wirkt; auf dem Hintergrund wird sie angelegt.
     /// −1 = Kurvenpunkt auf dem Hintergrund.
-    private func target() -> Int? {
+    private func target(_ pt: CGPoint) -> Int? {
         let cur = layers.current
         switch tool {
         case .hand:
@@ -211,24 +236,29 @@ public final class CanvasEditor {
             if cur?.kind != .repair { addSpecial(.repair) }
         case .brush:
             if cur == nil { layers.insert(.layer(filled: false, name: layers.nextName())) }
-            else if cur?.kind == .repair { message = tr("Reparaturebene: mit Q reparieren"); return nil }
+            else if cur?.kind == .repair { message = toolHint ?? ""; return nil }
         case .erase:
-            if cur == nil { message = tr("Radieren: erst eine Ebene wählen"); return nil }
-            if cur?.kind == .repair { message = tr("Reparaturebene: letzten Strich im Panel entfernen"); return nil }
+            if cur == nil || cur?.kind == .repair { message = toolHint ?? ""; return nil }
         case .linear, .radial:
+            if tool == .linear, cur?.kind == .glow { message = toolHint ?? ""; return nil }
             if cur == nil || cur?.kind == .repair {
                 let a = Adjustment.layer(filled: true, name: layers.nextName())
                 layers.insert(a)
                 createdLayer = a.id
             }
         case .pipette:
-            if pipetteMode != .hue { return layers.index ?? -1 }
+            if pipetteMode != .hue {
+                if cur?.kind.isSpecial == true { message = toolHint ?? ""; return nil }
+                return layers.index ?? -1
+            }
+            if let src = belowImage(), Self.isGrey(gammaColor(src, pt)) {
+                message = tr("Hier ist kaum Farbe – auf eine farbige Stelle klicken")
+                return nil
+            }
             if cur == nil { layers.insert(.layer(filled: true, name: layers.nextName())) }
         case .select:
             if cur == nil { layers.insert(.layer(filled: false, name: layers.nextName())) }
-            else if cur?.kind == .repair || cur?.kind.hasPaint == true {
-                message = tr("Objekt auswählen: erst eine Anpassungsebene wählen"); return nil
-            }
+            else if cur?.kind == .repair || cur?.kind.hasPaint == true { message = toolHint ?? ""; return nil }
         }
         return layers.index
     }
@@ -239,9 +269,9 @@ public final class CanvasEditor {
         if e.phase == .began {
             message = ""
             isStroking = true
-            activeIndex = target()
+            activeIndex = target(e.point)
             if activeIndex.map({ $0 >= 0 }) == true, [.brush, .erase, .linear, .radial, .pipette, .select].contains(tool),
-               pipetteMode == .hue, activeIndex.flatMap({ doc.project?[edits: scope][$0].kind }) != .dodgeBurn {
+               tool != .pipette || pipetteMode == .hue, activeIndex.flatMap({ doc.project?[edits: scope][$0].kind }) != .dodgeBurn {
                 onMaskEdited()
             }
         }
@@ -439,9 +469,8 @@ public final class CanvasEditor {
                 }
                 return
             }
-            doc.checkpointLight(a.id)
-            if !a.kind.hasPaint && !a.hasPaintMask { doc.project?[edits: scope][i].hasPaintMask = true }
-            dab([pt], a)
+            layers.beginPainting(i)
+            dab([pt], doc.project![edits: scope][i])
             return
         }
         guard let last = lastPoint else { return }
@@ -468,7 +497,7 @@ public final class CanvasEditor {
             doc.light.paintColor(a.id, points: pts, brush: brush, color: tone.linear, erase: tool == .erase)
         } else {
             var b = brush
-            b.white = tool != .erase
+            b.white = (tool != .erase) != a.paintMaskFlipped
             doc.light.paintMask(a, points: pts, brush: b)
         }
         doc.lightRevision += 1
@@ -597,8 +626,7 @@ public final class CanvasEditor {
         guard Segmenter.shared.isInstalled else { message = tr("Objekt auswählen: erst das KI-Modell laden (Panel Ebenen & Masken)"); return }
         guard let src = belowImage() else { return }
         selection = sel
-        doc.checkpointLight(a.id)
-        if !a.hasPaintMask { doc.project?[edits: scope][i].hasPaintMask = true }
+        layers.beginPainting(i)
         message = tr("Objekt wird ausgewählt …")
         let id = a.id, light = doc.light
         Task.detached(priority: .userInitiated) {
@@ -668,7 +696,9 @@ public final class CanvasEditor {
         guard let src = belowImage() else { return }
         let h = Self.hue(gammaColor(src, pt))
         doc.checkpoint()
+        let old = doc.project![edits: scope][i].mask
         doc.project?[edits: scope][i].mask.hueEnabled = true
+        doc.project?[edits: scope][i].dropEmptyInvert(before: old)
         doc.project?[edits: scope][i].mask.hue = h
         message = String(format: tr("Farbbereich: %.0f°"), h)
     }
@@ -687,7 +717,10 @@ public final class CanvasEditor {
             let fallback = asShotWhiteBalance()
             let curTemp = doc.project?.develop.temperature ?? fallback?.temperature ?? 6500
             let curTint = doc.project?.develop.tint ?? fallback?.tint ?? 0
-            guard let wb = Developer.whiteBalance(for: c, current: (curTemp, curTint)) else { return }
+            guard let wb = Developer.whiteBalance(for: c, current: (curTemp, curTint)) else {
+                message = tr("Weißabgleich an dieser Stelle nicht möglich – eine hellere, neutrale Stelle anklicken")
+                return
+            }
             let temp = wb.temperature.rounded(), tint = wb.tint.rounded()
             doc.checkpoint()
             doc.project?.setValue(.temperature, temp, on: .background, scope: scope)
@@ -705,6 +738,9 @@ public final class CanvasEditor {
             break
         }
     }
+
+    /// Zu wenig Farbe für einen Farbbereich (die Maske nimmt solche Stellen auch nicht auf).
+    static func isGrey(_ c: SIMD3<Double>) -> Bool { c.max() - c.min() < 0.06 * max(c.max(), 1e-6) }
 
     /// Farbton (Grad) einer Farbe im Gamma-Raum.
     public static func hue(_ c: SIMD3<Double>) -> Double {

@@ -174,14 +174,28 @@ public final class LayerEditor {
         edit { $0 = list }
     }
 
+    /// Vor einem Strich in die gemalte Maske: Rückgängig-Schritt; beim ersten Strich beginnt sie frisch.
+    func beginPainting(_ i: Int) {
+        let a = layers[i]
+        guard !a.kind.hasPaint, !a.hasPaintMask else { doc.checkpointLight(a.id); return }
+        doc.checkpointProjectAndLight(a.id)
+        doc.light.resetPaintMask(a.id)
+        doc.project?[edits: scope][i].beginPaintMask()
+    }
+
+    /// Ebene (oder eine Gruppe um sie) ist ausgeschaltet: Regler und Pinsel ändern dann nichts am Bild.
+    public func isOff(_ a: Adjustment) -> Bool {
+        let list = layers
+        return !a.visible || list.contains { $0.kind == .group && !$0.visible && list.descendants(of: $0.id).contains(a.id) }
+    }
+
     /// Gemalte Maske der gewählten Ebene ganz füllen bzw. leeren.
     public func fillPaintMask(white: Bool) {
         guard let i = index else { return }
         let a = layers[i]
-        doc.checkpointLight(a.id)
-        doc.checkpoint()
-        doc.light.fillPaintMask(a, white: white)
-        doc.project?[edits: scope][i].hasPaintMask = true
+        doc.checkpointProjectAndLight(a.id)
+        doc.project?[edits: scope][i].beginPaintMask()
+        doc.light.fillPaintMask(a, white: white != layers[i].paintMaskFlipped)
         doc.lightRevision += 1
     }
 }

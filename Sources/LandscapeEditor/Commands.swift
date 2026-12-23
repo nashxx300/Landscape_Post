@@ -225,6 +225,14 @@ public enum CommandID: String, CaseIterable, Sendable {
         return allCases.filter { $0.shortcuts.contains(k) }
     }
 
+    /// Dasselbe mit dem getippten Zeichen: Auf deutschen Tastaturen entstehen „[“, „]“ und „\\“ erst mit ⌥ (⌥5, ⌥6,
+    /// ⇧⌥7); die Taste allein wäre „5“, und die Pinselgröße bliebe stehen.
+    public static func matching(_ key: String, typed: String, _ modifiers: KeyShortcut.Modifiers) -> [CommandID] {
+        let direct = matching(key, modifiers)
+        guard direct.isEmpty, modifiers.contains(.option), ["[", "]", "\\"].contains(typed) else { return direct }
+        return matching(typed, modifiers.subtracting([.option, .shift]))
+    }
+
     /// Befehle der Ebenenliste (Menü „Ebene“).
     public static let layerMenu: [[CommandID]] = [
         [.newEmptyLayer, .newFilledLayer, .newRepairLayer, .newGroup],

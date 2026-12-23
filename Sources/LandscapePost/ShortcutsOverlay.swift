@@ -1,4 +1,5 @@
 import LandscapeCore
+import LandscapeEditor
 import SwiftUI
 
 /// Kontextbezogene Tastenkürzel-Übersicht (⌘/), aufgeteilt nach aktueller Station + globalen Kürzeln.
@@ -51,6 +52,11 @@ struct ShortcutsSheet: View {
         }
     }
 
+    /// Tasten aus dem Befehlskatalog, damit die Übersicht nie etwas anderes nennt, als die App tut.
+    private func keys(_ commands: CommandID...) -> String {
+        commands.compactMap { $0.shortcuts.first?.display }.joined(separator: " / ")
+    }
+
     private var stationShortcuts: [(String, String)] {
         switch station {
         case .library:
@@ -66,24 +72,31 @@ struct ShortcutsSheet: View {
             ]
         case .develop, .light:
             [
-                ("B / E", tr("Maske malen / Maske radieren")),
-                ("L / R", tr("Linearer Verlauf / Radialverlauf")),
-                ("H", tr("Hand-Werkzeug (Verschieben)")),
-                ("C", tr("Zuschnitt & Drehen (↩ zum Übernehmen)")),
-                ("X", tr("Zwischen Malen und Radieren wechseln")),
-                ("[ / ]", tr("Pinselgröße verkleinern / vergrößern")),
+                (keys(.toolBrush, .toolErase), tr("Maske malen / Maske radieren")),
+                (keys(.toolLinear, .toolRadial), tr("Linearer Verlauf / Radialverlauf")),
+                (keys(.toolPipette, .toolSelect, .toolRepair), tr("Farbbereich / Objekt auswählen / Reparieren")),
+                (keys(.toolHand), tr("Hand-Werkzeug (Verschieben)")),
+                (keys(.toolCrop, .toolStraighten), tr("Zuschnitt / Gerade ausrichten (↩ zum Übernehmen)")),
+                (keys(.swapColor), tr("Zwischen Malen und Radieren wechseln")),
+                (keys(.brushSmaller, .brushLarger), tr("Pinselgröße verkleinern / vergrößern")),
                 (tr("Rechtsklick + Zug"), tr("↔ Pinselgröße · ↕ Härte direkt im Bild")),
-                ("J", tr("Beschnittwarnung (Lichter/Tiefen) ein/aus")),
-                ("M / ⌥M", tr("Maske der gewählten Ebene ein/aus · schwarz-weiß")),
-                ("Y / ⇧Y", tr("Vorher/Nachher · Geteilte Ansicht")),
-                ("G", tr("Galerie-Streifen ein/aus")),
+                (keys(.toggleClipping), tr("Beschnittwarnung (Lichter/Tiefen) ein/aus")),
+                (keys(.toggleMask, .toggleMaskBlackWhite), tr("Maske der gewählten Ebene ein/aus · schwarz-weiß")),
+                (keys(.toggleBefore, .toggleSplit), tr("Vorher/Nachher · Geteilte Ansicht")),
+                (keys(.toggleGallery), tr("Galerie-Streifen ein/aus")),
                 (tr("Leertaste (halten)"), tr("Bild verschieben")),
                 (tr("⌥ + Regler ziehen"), tr("Feinjustierung · Doppelklick = Zurücksetzen")),
             ]
         case .combine:
             [
-                ("M / ⌥M", tr("Maske der gewählten Ebene ein/aus · schwarz-weiß")),
-                ("C", tr("Zuschnitt prüfen / anpassen")),
+                (keys(.toolBrush, .toolErase), tr("Maske malen / Pinsel zum Ausblenden")),
+                (keys(.swapColor), tr("Zwischen Einblenden und Ausblenden wechseln")),
+                (keys(.toolHand), tr("Hand-Werkzeug (Verschieben)")),
+                (keys(.brushSmaller, .brushLarger), tr("Pinselgröße verkleinern / vergrößern")),
+                (keys(.toggleMask, .toggleMaskBlackWhite), tr("Maske der gewählten Ebene ein/aus · schwarz-weiß")),
+                (keys(.toggleBefore), tr("Vorher (nur Basis) ein/aus")),
+                (keys(.toggleDifference, .toggleSource), tr("Differenz / gewählte Ebene allein")),
+                (keys(.toggleAlign), tr("Ausrichten prüfen")),
                 (tr("Leertaste (halten)"), tr("Vorschau verschieben")),
                 (tr("Doppelklick im Bild"), tr("Zwischen Einpassen und 100 % wechseln")),
             ]

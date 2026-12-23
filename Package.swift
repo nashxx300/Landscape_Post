@@ -32,7 +32,7 @@ let package = Package(
         .executableTarget(name: "lp-cli", dependencies: ["LandscapeCore", "LandscapeEditor"]),
         // Automatische Tests für die reine Logik des Kerns (Dateiformat, Zuschnitt, KI-Modell-Sicherheit, Metal).
         // Aufruf: `swift test` oder `scripts/check.sh`.
-        .testTarget(name: "LandscapeCoreTests", dependencies: ["LandscapeCore"]),
+        .testTarget(name: "LandscapeCoreTests", dependencies: ["LandscapeCore", "LandscapeEditor"]),
     ],
     swiftLanguageModes: [.v5]
 )

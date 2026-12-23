@@ -28,8 +28,8 @@ extension MetalContext {
     }
 
     /// Tupfer in eine einkanalige Maske (r16Float). Punkte und Radius in Pixeln der Maske.
-    func paintMask(_ m: MTLTexture, points: [CGPoint], radius r: Float, brush: Brush) {
-        guard r > 0.5 else { return }
+    func paintMask(_ m: MTLTexture, points: [CGPoint], radius: Float, brush: Brush) {
+        let r = max(radius, 0.75)   // sonst träfe ein kleiner Pinsel in der verkleinerten Ansicht kein Pixel
         let cb = queue.makeCommandBuffer()!
         for p in points {
             guard let (x0, y0, x1, y1) = dabRegion(p, r, m) else { continue }
@@ -48,9 +48,9 @@ extension MetalContext {
     }
 
     /// Tupfer in eine Farbebene (rgba16Float). `erase` nimmt Deckung weg statt Farbe aufzutragen.
-    func paintColor(_ t: MTLTexture, points: [CGPoint], radius r: Float, hardness: Double, opacity: Double,
+    func paintColor(_ t: MTLTexture, points: [CGPoint], radius: Float, hardness: Double, opacity: Double,
                     color: SIMD3<Float>, erase: Bool) {
-        guard r > 0.5 else { return }
+        let r = max(radius, 0.75)
         let cb = queue.makeCommandBuffer()!
         for p in points {
             guard let (x0, y0, x1, y1) = dabRegion(p, r, t) else { continue }

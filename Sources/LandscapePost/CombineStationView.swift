@@ -309,7 +309,8 @@ final class CombineModel {
         }
         switch phase {
         case .began:
-            message = ""
+            message = strokeHint(p.layers[li])
+            if display == .before { display = .image }   // „Vorher“ zeigt nur die Basis
             // Momentpinsel: alle sichtbaren Ebenen darüber bekommen an dieser Stelle Schwarz.
             strokeLayers = [id] + (moment ? p.layers[(li + 1)...].filter(\.visible).map(\.id) : [])
             if strokeLayers.count > 1 { app.checkpointMasks(strokeLayers) } else { app.checkpointMask(id) }
@@ -334,6 +335,13 @@ final class CombineModel {
             if phase == .ended { lastPoint = nil }
         }
         app.maskRevision += 1
+    }
+
+    /// Warum der Strich nichts ändern wird, sonst leer.
+    private func strokeHint(_ l: Layer) -> String {
+        if !l.visible { return tr("Diese Ebene ist ausgeblendet – erst ihr Häkchen setzen, sonst ändert sich am Bild nichts") }
+        if brush.white, !l.hasMask, !clearAbove { return tr("Die Ebene ist hier schon ganz sichtbar – X wechselt auf „Ausblenden“") }
+        return ""
     }
 
     /// Momentleiste: Ebene als Quelle wählen, weicher weißer Pinsel (klassisch: „weicher, weißer Pinsel“).
@@ -439,6 +447,7 @@ final class CombineModel {
         case .brushLarger: brush.radius = min(5000, brush.radius * 1.15)
         case .swapColor: brush.white.toggle()
         case .toolBrush: brushActive = true
+        case .toolErase: brushActive = true; brush.white = false
         case .toolHand: brushActive = false
         case .toggleMaskOverlay: display = display == .overlay ? .image : .overlay
         case .toggleBefore:

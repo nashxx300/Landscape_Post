@@ -10,7 +10,7 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
 
 ![Landscape Post – Kombinieren einer Fokusreihe](docs/screenshots/3-kombinieren.jpg)
 
-> **Status: Alpha (Version 0.5).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
+> **Status: Alpha (Version 0.5.1).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
 > breit getestet. Bitte mit Kopien der Bilder arbeiten oder ein Backup haben. Die Oberfläche gibt es
 > auf Deutsch und Englisch.
 
@@ -198,7 +198,7 @@ KI-Modelle werden nicht mitgeliefert, sondern beim ersten Benutzen geladen:
 **From RAW to the finished landscape photo in one Mac app.** Combine focus stacks, exposure series, panoramas, waves
 and long exposures, then finish the picture with layers and masks.
 
-> **Status: alpha (version 0.5).** The app is in daily use and under active development, but it has not been widely
+> **Status: alpha (version 0.5.1).** The app is in daily use and under active development, but it has not been widely
 > tested. Please work with copies of your photos or keep a backup.
 
 ![Landscape Post – combining a focus stack](docs/screenshots/en/3-combine.jpg)

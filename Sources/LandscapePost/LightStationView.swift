@@ -86,6 +86,8 @@ final class LightModel {
     var clipping = false
     /// Eine Ebene wirkt auf das Motiv, im Bild wurde aber keins erkannt.
     private(set) var subjectMissing = false
+    /// Dasselbe für den Himmel.
+    private(set) var skyMissing = false
     /// Form der gewählten Ebene mit Anfassern (Radial, Verlauf, Glow), in Pixeln der Arbeitsfläche.
     var overlay: ShapeOverlay?
     /// Entwickelte Aufnahme in Entwickeln (Grundlage statt des Composites), ihr dekodiertes Bild
@@ -204,6 +206,7 @@ final class LightModel {
                 failure = "\(error)"
             }
             let missing = !before && adjs.contains { $0.visible && $0.mask.subjectEnabled } && light.subjectFound == false
+            let noSky = !before && adjs.contains { $0.visible && $0.mask.skyEnabled } && light.skyFound == false
             let millis = Date().timeIntervalSince(t0) * 1000
             return {
                 guard let self else { return }
@@ -218,6 +221,7 @@ final class LightModel {
                 }
                 self.renderMillis = millis
                 if self.subjectMissing != missing { self.subjectMissing = missing }
+                if self.skyMissing != noSky { self.skyMissing = noSky }
             }
         }
     }
@@ -300,7 +304,8 @@ final class LightModel {
 
     /// Zug im Bild (Maus/Trackpad, später Stift) → CanvasEditor.
     func stroke(_ e: PointerEvent, _ app: AppModel) {
-        guard output != nil, !before else { return }
+        guard output != nil else { return }
+        if before { before = false }   // „Vorher“ zeigt keine Ebenen: Der Strich bliebe unsichtbar
         self.app = app
         canvas.stroke(e)
     }

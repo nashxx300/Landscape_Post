@@ -30,7 +30,7 @@ extension CommandID {
     static func matching(_ e: NSEvent) -> [CommandID] {
         let mods = KeyShortcut.Modifiers(e.modifierFlags.intersection([.command, .shift, .option, .control]))
         // ⇧ gehört bei Zeichen wie „]“ zur Taste selbst.
-        return matching(e.charactersIgnoringModifiers ?? "", mods.subtracting(.shift))
+        return matching(e.charactersIgnoringModifiers ?? "", typed: e.characters ?? "", mods.subtracting(.shift))
     }
 }
 

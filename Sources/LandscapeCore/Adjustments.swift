@@ -148,7 +148,15 @@ public struct AdjustMask: Codable, Equatable, Sendable {
     /// Weiche Kante 0…100.
     public var feather = 60.0
     public var startX = 0.5, startY = 0.0, endX = 0.5, endY = 0.5
+    /// Form umgekehrt, vor Himmel, Motiv und Bereichen. Das Menü schaltet über `Adjustment.setInverted`.
     public var invert = false
+    /// Form samt Himmel, Motiv und Bereichen umgekehrt: „Umkehren“ einer Himmelsebene ist alles außer Himmel.
+    public var invertRanges = false
+    /// Gemaltes gilt für die fertige Maske: Sonst ließe sich außerhalb eines umgekehrten Radials (z. B. Vignette)
+    /// nichts wegradieren. Gesetzt beim ersten Strich (`beginPaintMask`), ältere Projekte bleiben gleich.
+    public var paintLast = false
+    /// Das Ergebnis samt Gemaltem umgekehrt (nach dem Malen auf „Umkehren“ geschaltet).
+    public var invertPainted = false
     /// Luminanzbereich (0…100) des darunterliegenden Bildes, mit Glättung.
     public var lumEnabled = false
     public var lumLow = 0.0, lumHigh = 40.0, lumSmooth = 15.0
@@ -175,6 +183,11 @@ public struct AdjustMask: Codable, Equatable, Sendable {
     /// Dichte 0…100: bei 50 % wird Schwarz zu 50 % Grau.
     public var density = 100.0
     public init() {}
+
+    /// Die Maske hängt am Bild: Himmel, Motiv, Luminanz, Tiefe oder Farbe.
+    public var hasRange: Bool { skyEnabled || subjectEnabled || lumEnabled || depthEnabled || hueEnabled }
+    /// Zustand des Schalters „Umkehren“.
+    public var isInverted: Bool { (invert != invertRanges) != invertPainted }
 }
 
 /// Regler der lokalen Entwicklung, −100…100, Belichtung in Blenden.
@@ -571,12 +584,74 @@ public struct Adjustment: Codable, Identifiable, Equatable, Sendable {
         glow.size = fresh.glow.size; glow.spread = fresh.glow.spread; glow.count = fresh.glow.count
     }
 
+    /// „Umkehren“: das genaue Gegenteil der sichtbaren Maske, noch einmal geschaltet wieder die alte.
+    public mutating func setInverted(_ on: Bool) {
+        guard on != mask.isInverted else { return }
+        if hasPaintMask && mask.paintLast { mask.invertPainted.toggle() }
+        else if mask.invertRanges { mask.invertRanges = false }
+        else if mask.invert { mask.invert = false }
+        else if mask.hasRange { mask.invertRanges = true }
+        else { mask.invert = true }
+    }
+
+    /// Nach einer Änderung an der Maske: War die Ebene umgekehrt und damit leer (volle Fläche), bliebe auch ein neu
+    /// gewählter Himmel oder Bereich leer. Dann gilt nur noch die neue Auswahl.
+    public mutating func dropEmptyInvert(before old: AdjustMask) {
+        guard !old.hasRange, mask.hasRange, mask.shape == .full, !hasPaintMask, mask.invert else { return }
+        mask.invert = false
+    }
+
+    /// Vor dem ersten Strich in die gemalte Maske.
+    public mutating func beginPaintMask() {
+        guard !hasPaintMask else { return }
+        foldPaintedInvert()
+        hasPaintMask = true
+        // Nur gemalt: Das Gemalte ist die Form selbst.
+        mask.paintLast = mask.shape != .brush
+        if mask.shape == .full, mask.invert, !mask.hasRange {
+            // Umgekehrte volle Fläche ist leer; auch darauf soll man malen können.
+            mask.invert = false
+            mask.invertPainted = true
+        }
+    }
+
+    /// Gemalte Maske weg, die Form bleibt, wie sie ist.
+    public mutating func removePaintMask() {
+        hasPaintMask = false
+        mask.paintLast = false
+        foldPaintedInvert()
+    }
+
+    private mutating func foldPaintedInvert() {
+        guard mask.invertPainted else { return }
+        mask.invertPainted = false
+        if mask.hasRange { mask.invertRanges.toggle() } else { mask.invert.toggle() }
+    }
+
+    /// Form „Nur gemalt“.
+    public mutating func usePaintedShape() {
+        mask.shape = .brush
+        // Gemalt wurde auf die umgekehrte Form; ohne Form zählt nur noch das Gemalte.
+        if hasPaintMask && mask.paintLast { mask.invert = false }
+    }
+
+    /// Die gemalte Maske wirkt umgekehrt: Malen muss dann Schwarz auftragen, Radieren Weiß.
+    public var paintMaskFlipped: Bool { mask.paintLast ? mask.invertPainted : mask.isInverted }
+
+    /// Der erste Strich mit dem Pinsel bliebe ohne Wirkung: Die Maske ist nicht gemalt, Malen kann sie nicht erweitern.
+    public var paintingAddsNothing: Bool {
+        guard !kind.hasPaint, !hasPaintMask, mask.shape != .brush else { return false }
+        var a = self
+        a.beginPaintMask()
+        return !a.paintMaskFlipped
+    }
+
     /// Kopie mit neuer ID (Maske duplizieren); `invert` kehrt die Maske um.
     public func duplicate(invert: Bool) -> Adjustment {
         var c = self
         c.id = UUID()
         c.name = name + (invert ? tr(" (umgekehrt)") : tr(" Kopie"))
-        if invert { c.mask.invert.toggle() }
+        if invert { c.setInverted(!mask.isInverted) }
         return c
     }
 }
@@ -689,7 +764,8 @@ extension AdjustMask {
     }
 
     enum CodingKeys: String, CodingKey {
-        case shape, centerX, centerY, radiusX, radiusY, angle, feather, startX, startY, endX, endY, invert
+        case shape, centerX, centerY, radiusX, radiusY, angle, feather, startX, startY, endX, endY
+        case invert, invertRanges, paintLast, invertPainted
         case lumEnabled, lumLow, lumHigh, lumSmooth, hueEnabled, hue, hueWidth
         case depthEnabled, depthShadows, depthBlack, depthWhite, depthAI, skyEnabled, skyInvert, lumSubtract, hueSubtract
         case subjectEnabled, subjectInvert
@@ -705,7 +781,8 @@ extension AdjustMask {
         angle = try c.value(.angle, angle); feather = try c.value(.feather, feather)
         startX = try c.value(.startX, startX); startY = try c.value(.startY, startY)
         endX = try c.value(.endX, endX); endY = try c.value(.endY, endY)
-        invert = try c.value(.invert, invert)
+        invert = try c.value(.invert, invert); invertRanges = try c.value(.invertRanges, invertRanges)
+        paintLast = try c.value(.paintLast, paintLast); invertPainted = try c.value(.invertPainted, invertPainted)
         lumEnabled = try c.value(.lumEnabled, lumEnabled)
         lumLow = try c.value(.lumLow, lumLow); lumHigh = try c.value(.lumHigh, lumHigh); lumSmooth = try c.value(.lumSmooth, lumSmooth)
         hueEnabled = try c.value(.hueEnabled, hueEnabled); hue = try c.value(.hue, hue); hueWidth = try c.value(.hueWidth, hueWidth)

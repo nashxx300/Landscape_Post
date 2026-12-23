@@ -21,6 +21,12 @@ struct ToolOptionsBar: View {
                         if crop.active {
                             CropControls(app: app, crop: crop)
                         } else {
+                            if let hint = light.canvas.toolHint {
+                                Label(hint, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.orange)
+                                    .fixedSize()
+                            }
                             toolContent
                         }
                     }

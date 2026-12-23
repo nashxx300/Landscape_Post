@@ -71,6 +71,18 @@ public final class LightEngine: @unchecked Sendable {
     /// Hintergrund-Schätzung je Baustein „Lichtverschmutzung“, aus dem Bild an seiner Stelle im Stapel.
     var backgroundFits: [UUID: BgCoefGPU] = [:]
     private var skyCache: (base: MTLTexture, tex: MTLTexture)?
+    /// Zuletzt gesuchter Himmel gefunden? nil, solange keine Ebene ihn braucht oder die Maske von außen kommt.
+    public var skyFound: Bool? {
+        withLock {
+            guard skyMaskOverride == nil, let c = skyCache else { return nil }
+            if let f = skyFoundCache, f.tex === c.tex { return f.found }
+            let v = ctx.readSmall(c.tex, maxSide: 128).data
+            let found = v.reduce(0) { $0 + $1.x } > 0.002 * Float(v.count)
+            skyFoundCache = (c.tex, found)
+            return found
+        }
+    }
+    private var skyFoundCache: (tex: MTLTexture, found: Bool)?
     /// KI-Tiefe zum Bild `base` (das Bild wird gehalten, damit der Vergleich eindeutig bleibt).
     var depthCache: (base: MTLTexture, tex: MTLTexture)?
     /// Motivmaske zum Bild `base`; `tex` nil = kein Motiv gefunden (auch das wird gemerkt, Vision ist langsam).
@@ -237,8 +249,8 @@ public final class LightEngine: @unchecked Sendable {
         p.blendThisR = v(bi.thisRGB[0]); p.blendThisG = v(bi.thisRGB[1]); p.blendThisB = v(bi.thisRGB[2])
         p.blendUnderR = v(bi.underRGB[0]); p.blendUnderG = v(bi.underRGB[1]); p.blendUnderB = v(bi.underRGB[2])
         let rgbOn = (1...3).reduce(0) { $0 | (bi.isSet($1) ? 1 << ($1 - 1) : 0) }
-        p.extra3 = SIMD4(Float(min(max(m.density / 100, 0), 1)), Float(rgbOn), 0, 0)
-        p.hasPaintMask = a.hasPaintMask && paintMasks[a.id] != nil ? 1 : 0
+        p.extra3 = SIMD4(Float(min(max(m.density / 100, 0), 1)), Float(rgbOn), m.invertRanges ? 1 : 0, m.invertPainted ? 1 : 0)
+        p.hasPaintMask = a.hasPaintMask && paintMasks[a.id] != nil ? (m.paintLast ? 2 : 1) : 0
         let cb = a.colorBalance
         func c3(_ x: [Double]) -> SIMD4<Float> { SIMD4(Float(x[0] / 100), Float(x[1] / 100), Float(x[2] / 100), cb.preserveLuminosity ? 1 : 0) }
         p.cbShadows = c3(cb.shadows); p.cbMids = c3(cb.midtones); p.cbHighs = c3(cb.highlights)
@@ -450,6 +462,13 @@ public final class LightEngine: @unchecked Sendable {
         ctx.fill(m, white: a.mask.shape != .brush)
         paintMasks[a.id] = m
         return m
+    }
+
+    /// Verwirft eine entfernte gemalte Maske, damit ein neuer Strich nicht die alten Striche zurückholt.
+    public func resetPaintMask(_ id: UUID) {
+        lock.lock(); defer { lock.unlock() }
+        paintMasks[id] = nil
+        revisions[id, default: 0] += 1
     }
 
     public func ensurePaint(_ id: UUID) -> MTLTexture {

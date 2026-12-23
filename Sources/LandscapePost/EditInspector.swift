@@ -68,14 +68,22 @@ struct LayerBinder {
         } set: { v in
             guard let i = index else { return }
             if checkpoint { touch() }
-            app.project?[edits: app.lightUI.scope][i][keyPath: kp] = v
+            guard var a = app.project?[edits: app.lightUI.scope][i] else { return }
+            let old = a.mask
+            a[keyPath: kp] = v
+            a.dropEmptyInvert(before: old)
+            app.project?[edits: app.lightUI.scope][i] = a
         }
     }
 
     func update(_ change: (inout Adjustment) -> Void) {
         guard let i = index else { return }
         touch()
-        change(&app.project![edits: app.lightUI.scope][i])
+        guard var a = app.project?[edits: app.lightUI.scope][i] else { return }
+        let old = a.mask
+        change(&a)
+        a.dropEmptyInvert(before: old)
+        app.project?[edits: app.lightUI.scope][i] = a
     }
 
     func slider(_ title: String, _ kp: WritableKeyPath<Adjustment, Double>, _ range: ClosedRange<Double>,
@@ -162,12 +170,30 @@ struct LayersPanel: View {
                 header
                 list
                 if let a = current { layerControls(a) }
-                if current?.mask.subjectEnabled == true, model.subjectMissing {
-                    Hint(tr("In diesem Bild wurde kein Tier oder Motiv erkannt; die Ebene wirkt nicht."))
-                }
+                if let a = current { layerHints(a) }
             } else {
                 list
                 Hint(tr("Ebenen gibt es, sobald in „Kombinieren“ das Composite aufgebaut ist."))
+            }
+        }
+    }
+
+    /// Warum die gewählte Ebene gerade nichts oder überall bewirkt.
+    @ViewBuilder
+    private func layerHints(_ a: Adjustment) -> some View {
+        if model.layers.isOff(a) {
+            Hint(tr("Diese Ebene oder ihre Gruppe ist ausgeschaltet; Regler ändern am Bild nichts."))
+        } else {
+            if a.mask.subjectEnabled, model.subjectMissing {
+                Hint(tr("In diesem Bild wurde kein Tier oder Motiv erkannt; die Ebene wirkt nicht."))
+            }
+            if a.mask.skyEnabled, model.skyMissing {
+                Hint(a.mask.skyInvert ? tr("In diesem Bild wurde kein Himmel erkannt; „Alles außer Himmel“ ist das ganze Bild.")
+                                      : tr("In diesem Bild wurde kein Himmel erkannt; die Ebene wirkt nicht."))
+            }
+            if a.mask.depthEnabled, a.mask.depthAI, !ModelStore.shared.isInstalled(.depth) {
+                Hint(tr("Die KI-Tiefe braucht ein Modell, das noch fehlt; bis dahin wirkt die Ebene ohne Tiefe."))
+                AIModelInstallRow(model: .depth) { app.lightUI.render(app) }
             }
         }
     }
@@ -276,7 +302,7 @@ struct LayersPanel: View {
             Image(systemName: maskSymbol(a))
                 .frame(width: 22, height: 18)
                 .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.35)))
-                .foregroundStyle(a.mask.invert ? Color.orange : Color.white.opacity(0.85))
+                .foregroundStyle(a.mask.isInverted ? Color.orange : Color.white.opacity(0.85))
                 .tip(a.kind.isSpecial ? a.kind.title : tr("Maske"))
             if renaming == a.id {
                 TextField("Name", text: LayerBinder(app: app, id: a.id).bind(\.name, checkpoint: true))
@@ -391,14 +417,14 @@ struct LayersPanel: View {
 
     private func maskMenu(_ a: Adjustment, _ L: LayerBinder) -> some View {
         Menu("Maske") {
-            Toggle("Umkehren", isOn: L.bind(\.mask.invert, checkpoint: true))
+            Toggle("Umkehren", isOn: Binding { a.mask.isInverted } set: { on in L.update { $0.setInverted(on) } })
             Divider()
             Button("Ganzes Bild") { L.update { $0.mask.shape = .full } }
-            Button("Nur gemalt") { L.update { $0.mask.shape = .brush } }
+            Button("Nur gemalt") { L.update { $0.usePaintedShape() } }
             if !a.kind.hasPaint {
                 Button("Gemalte Maske mit Weiß füllen") { model.fillPaintMask(app, white: true); model.maskEdited() }
                 Button("Gemalte Maske leeren") { model.fillPaintMask(app, white: false); model.maskEdited() }
-                if a.hasPaintMask { Button("Gemalte Maske entfernen") { L.update { $0.hasPaintMask = false } } }
+                if a.hasPaintMask { Button("Gemalte Maske entfernen") { L.update { $0.removePaintMask() } } }
             }
             Divider()
             Button("Nur Himmel") { L.update { $0.mask.skyEnabled = true; $0.mask.skyInvert = false } }

@@ -1000,7 +1000,14 @@ do {
             ed.selected = layerID
             cv.tool = .pipette
             cv.stroke(PointerEvent(.began, CGPoint(x: 3, y: 3))); cv.stroke(PointerEvent(.ended, CGPoint(x: 3, y: 3)))
-            check(ed.current?.mask.hueEnabled == true, "Pipette setzt den Farbbereich")
+            check(ed.current?.mask.hueEnabled == false && !cv.message.isEmpty, "Pipette auf Grau: Hinweis statt Farbbereich")
+            let blue = MetalContext.shared.makeTexture(8, 8, .rgba16Float, storage: .shared)
+            let px = [SIMD4<Float16>](repeating: [0.1, 0.2, 0.8, 1], count: 64)
+            px.withUnsafeBytes { blue.replace(region: MTLRegionMake2D(0, 0, 8, 8), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 64) }
+            cv.belowImage = { blue }
+            cv.stroke(PointerEvent(.began, CGPoint(x: 3, y: 3))); cv.stroke(PointerEvent(.ended, CGPoint(x: 3, y: 3)))
+            check(ed.current?.mask.hueEnabled == true && abs((ed.current?.mask.hue ?? 0) - 230) < 15, "Pipette setzt den Farbbereich")
+            cv.belowImage = { grey }
             check(cv.perform(.swapColor) && cv.tool == .erase, "X tauscht Malen/Radieren")
             // Rendern im Hintergrund: Anforderungen alle 2 ms bündeln, währenddessen im Hauptthread malen.
             let light = doc.light, below = MetalContext.shared.makeTexture(400, 300)

@@ -131,6 +131,19 @@
 "Abweichung nur für diese Aufnahme. Klarheit, Dunst, Schärfe und Optik sind für die ganze Serie gekoppelt, damit beim Überblenden keine Sprünge entstehen." = "Deviation for this frame only. Clarity, dehaze, sharpness and lens settings are linked for the whole series so that no jumps appear when blending.";
 "Abziehen" = "Subtract";
 "Adaptiv" = "Adaptive";
+"Die Ebene ist hier schon ganz sichtbar – X wechselt auf „Ausblenden“" = "The layer is already fully visible here – X switches to “Hide”";
+"Die KI-Tiefe braucht ein Modell, das noch fehlt; bis dahin wirkt die Ebene ohne Tiefe." = "AI depth needs a model that is still missing; until then the layer works without depth.";
+"Diese Ebene ist ausgeblendet – erst ihr Häkchen setzen, sonst ändert sich am Bild nichts" = "This layer is hidden – tick its box first, otherwise nothing changes in the image";
+"Diese Ebene oder ihre Gruppe ist ausgeschaltet: erst in der Liste das Häkchen setzen" = "This layer or its group is switched off: tick its box in the list first";
+"Diese Ebene oder ihre Gruppe ist ausgeschaltet; Regler ändern am Bild nichts." = "This layer or its group is switched off; sliders do not change the image.";
+"Differenz / gewählte Ebene allein" = "Difference / selected layer alone";
+"Farbbereich / Objekt auswählen / Reparieren" = "Color range / select object / heal";
+"Glow hat keinen Verlauf – mit Radial (T) Mitte und Größe setzen" = "Glow has no gradient – set center and size with Radial (T)";
+"Hier ist kaum Farbe – auf eine farbige Stelle klicken" = "There is hardly any color here – click a colored spot";
+"In diesem Bild wurde kein Himmel erkannt; die Ebene wirkt nicht." = "No sky was found in this image; the layer has no effect.";
+"In diesem Bild wurde kein Himmel erkannt; „Alles außer Himmel“ ist das ganze Bild." = "No sky was found in this image; “Everything Except Sky” is the whole image.";
+"Malen holt hier nur Wegradiertes zurück. Frei malen: Maske → „Nur gemalt“ oder eine neue leere Ebene" = "Painting only brings back what was erased here. To paint freely: Mask → “Painted Only” or a new empty layer";
+"Maske malen / Pinsel zum Ausblenden" = "Paint mask / brush for hiding";
 "RGB-Druckfarbraum" = "Print RGB";
 "Aktualisieren" = "Update";
 "Aktuelle Station: %@" = "Current Station: %@";
@@ -1150,7 +1163,7 @@
 "Radialer Verlauf auf „Weiches Licht“. Radial (T): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche." = "Radial gradient on “Soft Light”. Radial (T): drag an ellipse, rotate it with the handle or the trackpad. Blend If protects the dark areas.";
 "Radialverlauf" = "Radial Gradient";
 "Radieren" = "Erase";
-"Radieren: erst eine Ebene wählen" = "Erase: choose a layer first";
+"Radieren wirkt auf eine Ebene: erst in „Ebenen & Masken“ eine wählen" = "The eraser works on a layer: select one in “Layers & Masks” first";
 "Radiergummi" = "Eraser";
 "Radius" = "Radius";
 "Rahmen" = "Box";
@@ -1481,6 +1494,7 @@
 "Vorhandene Ordner" = "Existing Folders";
 "VORHER" = "BEFORE";
 "Vorher" = "Before";
+"Vorher (nur Basis) ein/aus" = "Before (base only) on/off";
 "Vorher (RAW neutral)" = "Before (RAW Neutral)";
 "Vorher / Nachher" = "Before / After";
 "Vorher/Nachher mit Schieber" = "Before/After with Slider";
@@ -1520,6 +1534,7 @@
 "Weiß ein" = "White In";
 "Weißabgleich" = "White Balance";
 "Weißabgleich (Ebene): %+.0f / %+.0f" = "White balance (layer): %+.0f / %+.0f";
+"Weißabgleich an dieser Stelle nicht möglich – eine hellere, neutrale Stelle anklicken" = "White balance is not possible at this spot – click a brighter, neutral one";
 "Weißabgleich-Pipette" = "White Balance Eyedropper";
 "Weißabgleich-Pipette (neutrales Grau im Bild wählen)" = "White balance eyedropper (pick a neutral gray in the image)";
 "Weißabgleich: %.0f K, %+.0f" = "White balance: %.0f K, %+.0f";
@@ -1537,6 +1552,8 @@
 "Wie das System" = "Same as System";
 "Wie die Aufnahmen zu einem Bild werden. Die Wahl setzt die Rollen aller Aufnahmen." = "How the frames become one image. Your choice sets the roles of all frames.";
 "Wie die Ebene mit dem Darunterliegenden verrechnet wird." = "How the layer is blended with what is underneath.";
+"Zuschnitt / Gerade ausrichten (↩ zum Übernehmen)" = "Crop / straighten (↩ to apply)";
+"Zwischen Einblenden und Ausblenden wechseln" = "Switch between reveal and hide";
 "„Färben“ tönt das Bild einfarbig, z. B. für warme Sepia- oder kühle Nachtstimmung." = "“Colorize” tints the image in a single color, e.g. for a warm sepia or a cool night mood.";
 "Die Helligkeit wird auf einen Farbverlauf umgesetzt. Auf „Weiches Licht“ oder „Farbe“ mit geringer Deckkraft eine feine Farbtönung (Split Toning), auf „Normal“ eine Duplex-Optik." = "Brightness is mapped to a color gradient. On “Soft Light” or “Color” with low opacity it gives subtle toning (split toning), on “Normal” a duotone look.";
 "Jede Farbe bekommt ihre eigene Helligkeit. Blautöne dunkler machen den Himmel dramatisch; mit „Luminanz“ oder geringer Deckkraft bleibt Farbe erhalten." = "Each color gets its own brightness. Darker blues make the sky dramatic; with “Luminosity” or low opacity the color is kept.";
@@ -1597,11 +1614,9 @@
 "Zurücksetzen" = "Reset";
 "Zuschnitt" = "Crop";
 "Zuschnitt %.0f × %.0f %%" = "Crop %.0f × %.0f %%";
-"Zuschnitt & Drehen (↩ zum Übernehmen)" = "Crop & rotate (↩ to apply)";
 "Zuschnitt größer" = "Larger Crop";
 "Zuschnitt in %@ bearbeiten" = "Edit crop in %@";
 "Zuschnitt kleiner" = "Smaller Crop";
-"Zuschnitt prüfen / anpassen" = "Check / adjust crop";
 "Zuschnitt übernehmen (↩)" = "Apply Crop (↩)";
 "Zwischen den Stationen wechseln" = "Switch between stations";
 "Zwischen Einpassen und 100 % wechseln" = "Switch between fit and 100%";

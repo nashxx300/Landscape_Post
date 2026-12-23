@@ -160,6 +160,8 @@ public final class Document {
         /// Projekt samt Masken (z. B. vor „Ebenen neu aufbauen“, damit ⌘Z beides gemeinsam wiederherstellt).
         case projectAndMasks(Project, [(UUID, MTLTexture?)])
         case light(id: UUID, snapshot: LightEngine.Snapshot)
+        /// Projekt samt gemalter Maske einer Ebene (erster Strich, Füllen, Objekt auswählen).
+        case projectAndLight(Project, id: UUID, snapshot: LightEngine.Snapshot)
     }
 
     private var undoStack: [UndoItem] = []
@@ -197,6 +199,13 @@ public final class Document {
         push(.light(id: id, snapshot: light.snapshot(id)))
     }
 
+    /// Wie `checkpointLight`, wenn sich dabei auch die Ebene selbst ändert: ein Schritt für beides.
+    public func checkpointProjectAndLight(_ id: UUID) {
+        willCheckpoint()
+        guard let p = project else { return }
+        push(.projectAndLight(p, id: id, snapshot: light.snapshot(id)))
+    }
+
     private func push(_ item: UndoItem) {
         undoStack.append(item)
         if undoStack.count > 200 { undoStack.removeFirst() }
@@ -232,6 +241,13 @@ public final class Document {
             light.restore(id, snap)
             lightRevision += 1
             return .light(id: id, snapshot: cur)
+        case .projectAndLight(let p, let id, let snap):
+            guard let curP = project else { return nil }
+            let cur = light.snapshot(id)
+            project = p
+            light.restore(id, snap)
+            lightRevision += 1
+            return .projectAndLight(curP, id: id, snapshot: cur)
         }
     }
 

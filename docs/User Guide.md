@@ -727,7 +727,7 @@ It cannot go beyond the valid area.
 
 | Element | Effect |
 |---|---|
-| Tool row | Hand (H), Paint Mask (B), Erase Mask (E), Gradient (L), Radial (T), Color Range (I), Select Object (W), Heal (Q) |
+| Tool row | Hand (H), Paint Mask (B), Erase Mask (E), Gradient (L), Radial (T), Color Range (I), Select Object (W), Heal (Q). The **eraser** removes the effect of the selected layer: click the layer in the list first. There is nothing to erase on the background. **Painting** on a layer that is not empty brings back what was erased; paint freely on an empty layer or with *Mask → Painted Only*. If a tool cannot do anything on the selected layer, the reason is shown in orange above the image |
 | Cloud | new layer with an automatic mask: *Sky*, *Everything Except Sky*, *Animal / Subject* or *Background (Everything Except Subject)* |
 | **+** | new empty adjustment layer (paint first), new filled adjustment layer (whole image), repair layer, new group; *Adjustment and Fill Layers* (hue/saturation, black & white, gradient map, solid color); *Landscape* (Dodge & Burn, Glow, Vignette …) |
 | ↑ ↓ · folder · duplicate · **−** | bring forward / send backward (within the group), into a new group (⌘G), copy (group with contents), delete (group with contents) |
@@ -737,7 +737,7 @@ It cannot go beyond the valid area.
 | Arrow in front of a group | expand and collapse; the layers of the group are indented below it |
 | **Layer** menu | all layer commands: new layer/group, Into New Group ⌘G, Ungroup ⇧⌘G, Duplicate, Delete, Bring Forward ⌥⌘↑, Send Backward ⌥⌘↓, Select Background; only active in Develop and Light & Color |
 | Opacity, Blend Mode | 26 blend modes in sections: Normal · Darken, Multiply, Color/Linear Burn, Darker Color · Lighten, Screen, Color/Linear Dodge, Lighter Color · Overlay, Soft/Hard/Vivid/Linear Light, Pin Light, Hard Mix · Difference, Exclusion, Subtract, Divide · Hue, Saturation, Color, Luminosity. If it differs from the default, it is shown on the right of the layer row |
-| **Mask** | invert, whole image, painted only, fill/clear/remove painted mask, sky / everything except sky, animal / everything except subject, foreground only / background only (AI depth), duplicate and invert |
+| **Mask** | invert, whole image, painted only, fill/clear/remove painted mask, sky / everything except sky, animal / everything except subject, foreground only / background only (AI depth), duplicate and invert. **Invert** is always the exact opposite of the visible mask, also with sky, animal and ranges |
 | **Refine …** | **Density** (at 50%, black in the mask turns gray), feather and rotation (radial), luminance range, depth mask, color range, each with *Intersect* or *Subtract* |
 | Blend If symbol | Blend If: *This Layer* and *Underlying Layer*, for **gray, red, green and blue** (dot = channel adjusted; all adjusted channels act together); split sliders by dragging inward |
 
@@ -1008,9 +1008,9 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 
 | Key | Effect |
 |---|---|
-| B / H | brush / hand |
+| B / E / H | brush / brush for hiding / hand |
 | X | reveal (white) ↔ hide (black) |
-| [ ] | brush size |
+| [ ] | brush size (German keyboard: ⌥5 / ⌥6) |
 | Y | before (base only) ↔ result |
 | M | mask red on and off (⌥M: black and white) |
 | D | difference |
@@ -1026,7 +1026,7 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 | I / Q | color range / heal |
 | W | select object |
 | X | paint ↔ erase (Dodge & Burn: swap color) |
-| [ ] | brush size |
+| [ ] | brush size (German keyboard: ⌥5 / ⌥6) |
 | M | mask view |
 | Y | before/after |
 | ⌥Y | before/after with slider |

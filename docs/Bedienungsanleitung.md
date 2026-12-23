@@ -760,7 +760,7 @@ ist das Bild abgedunkelt, beim Ziehen erscheint das Drittel-Raster. Der Mauszeig
 
 | Element | Wirkung |
 |---|---|
-| Werkzeugreihe | Hand (H), Maske malen (B), Maske radieren (E), Verlauf (L), Radial (T), Farbbereich (I), Objekt auswählen (W), Reparieren (Q) |
+| Werkzeugreihe | Hand (H), Maske malen (B), Maske radieren (E), Verlauf (L), Radial (T), Farbbereich (I), Objekt auswählen (W), Reparieren (Q). **Radieren** nimmt die Wirkung der gewählten Ebene weg: erst die Ebene in der Liste anklicken. Auf dem Hintergrund gibt es nichts zu radieren. **Malen** auf einer Ebene, die nicht leer ist, holt Wegradiertes zurück; frei gemalt wird auf einer leeren Ebene oder mit *Maske → Nur gemalt*. Kann ein Werkzeug auf der gewählten Ebene nichts bewirken, steht der Grund in Orange über dem Bild |
 | Wolke | neue Ebene mit automatischer Maske: *Himmel*, *Alles außer Himmel*, *Tier / Motiv* oder *Hintergrund (alles außer Motiv)* |
 | **+** | neue leere Anpassungsebene (erst malen), neue gefüllte Anpassungsebene (ganzes Bild), Reparaturebene, neue Gruppe; *Einstellungs- und Füllebenen* (Farbton/Sättigung, Schwarzweiß, Verlaufsumsetzung, Farbfläche); *Landschaft* (Dodge & Burn, Glow, Vignette …) |
 | ↑ ↓ · Ordner · Duplizieren · **−** | nach vorne / hinten (innerhalb der Gruppe), in neue Gruppe (⌘G), Kopie (Gruppe samt Inhalt), löschen (Gruppe samt Inhalt) |
@@ -770,7 +770,7 @@ ist das Bild abgedunkelt, beim Ziehen erscheint das Drittel-Raster. Der Mauszeig
 | Pfeil vor einer Gruppe | auf- und zuklappen; die Ebenen der Gruppe stehen eingerückt darunter |
 | Menü **Ebene** | alle Ebenen-Befehle: neue Ebene/Gruppe, In neue Gruppe ⌘G, Gruppe auflösen ⇧⌘G, Duplizieren, Löschen, Nach vorne ⌥⌘↑, Nach hinten ⌥⌘↓, Hintergrund wählen; nur in Entwickeln und Licht & Farbe aktiv |
 | Deckkraft, Füllmethode | 26 Füllmethoden in Abschnitten: Normal · Abdunkeln, Multiplizieren, Farbig/Linear nachbelichten, Dunklere Farbe · Aufhellen, Negativ multiplizieren, Farbig/Linear abwedeln, Hellere Farbe · Ineinanderkopieren, Weiches/Hartes/Strahlendes/Lineares Licht, Lichtpunkt, Hart mischen · Differenz, Ausschluss, Subtrahieren, Dividieren · Farbton, Sättigung, Farbe, Luminanz. Weicht sie von der Vorgabe ab, steht sie rechts in der Ebenenzeile |
-| **Maske** | Umkehren, Ganzes Bild, Nur gemalt, gemalte Maske füllen/leeren/entfernen, Himmel / Alles außer Himmel, Tier / Alles außer Motiv, Nur Vordergrund / Nur Hintergrund (KI-Tiefe), Duplizieren und umkehren |
+| **Maske** | Umkehren, Ganzes Bild, Nur gemalt, gemalte Maske füllen/leeren/entfernen, Himmel / Alles außer Himmel, Tier / Alles außer Motiv, Nur Vordergrund / Nur Hintergrund (KI-Tiefe), Duplizieren und umkehren. **Umkehren** ist immer das genaue Gegenteil der sichtbaren Maske, auch bei Himmel, Tier und Bereichen |
 | **Verfeinern …** | **Dichte** (bei 50 % wird Schwarz in der Maske zu Grau), weiche Kante und Drehung (Radial), Luminanzbereich, Tiefenmaske, Farbbereich, jeweils *Schneiden* oder *Abziehen* |
 | Blend-If-Symbol | Mischen wenn: *Diese Ebene* und *Darunter liegende Ebene*, für **Grau, Rot, Grün und Blau** (Punkt = Kanal verstellt; alle verstellten Kanäle wirken zusammen); Regler teilen durch Ziehen nach innen |
 
@@ -1051,9 +1051,9 @@ Symbolleiste das Clipping.
 
 | Taste | Wirkung |
 |---|---|
-| B / H | Pinsel / Hand |
+| B / E / H | Pinsel / Pinsel zum Ausblenden / Hand |
 | X | Einblenden (weiß) ↔ Ausblenden (schwarz) |
-| [ ] | Pinselgröße |
+| [ ] | Pinselgröße (deutsche Tastatur: ⌥5 / ⌥6) |
 | Y | Vorher (nur Basis) ↔ Ergebnis |
 | M | Maske rot ein und aus (⌥M: schwarz-weiß) |
 | D | Differenz |
@@ -1068,7 +1068,7 @@ Symbolleiste das Clipping.
 | L / T | Verlauf / Radial |
 | I / Q | Farbbereich / Reparieren |
 | X | Malen ↔ Radieren (Dodge & Burn: Farbe tauschen) |
-| [ ] | Pinselgröße |
+| [ ] | Pinselgröße (deutsche Tastatur: ⌥5 / ⌥6) |
 | M | Maskenansicht |
 | Y | Vorher/Nachher |
 | ⌥Y | Vorher/Nachher mit Schieber |

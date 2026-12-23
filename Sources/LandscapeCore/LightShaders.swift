@@ -26,8 +26,9 @@ struct AdjParams {
                          // Schwarzweiß: Rot, Gelb, Grün · Verlaufsumsetzung: Tiefenfarbe (Gamma)
     float4 extra1;       // Schwarzweiß: Cyan, Blau, Magenta · Verlaufsumsetzung: Mittenfarbe, w = Lage
     float4 extra2;       // Verlaufsumsetzung: Lichterfarbe
-    float4 extra3;       // Maskendichte (0…1), Blend-If-Kanäle (Bits R, G, B)
+    float4 extra3;       // Maskendichte (0…1), Blend-If-Kanäle (Bits R, G, B), umkehren samt Bereichen, samt Gemaltem
     float opacity; int mode; int source; int shapeKind;
+    // hasPaintMask: 1 = in der Form (vor dem Umkehren), 2 = auf der fertigen Maske
     int hasPaintMask; int view; int skyMode; int subjectMode;   // 0 aus, 1 nur, 2 alles außer; Motiv auch 3 = keins gefunden
 };
 
@@ -229,19 +230,16 @@ kernel void adjApply(texture2d<float, access::read_write> acc       [[texture(0)
 
     // Maske
     float m = shapeMask(uv, p);
-    if (p.hasPaintMask != 0) {
-        float pm = clamp(paintMask.sample(lin, uv).r, 0.0, 1.0);
-        m = p.shapeKind == 3 ? pm : m * pm;
-    }
+    float pm = p.hasPaintMask != 0 ? clamp(paintMask.sample(lin, uv).r, 0.0, 1.0) : 1.0;
+    if (p.hasPaintMask == 1) m = p.shapeKind == 3 ? pm : m * pm;
+    if (p.hasPaintMask == 2 && p.shapeKind == 3) m = 1.0;
     if (p.shape1.w != 0.0) m = 1.0 - m;
     float Lb = clamp(lumG(bg), 0.0, 1.0);
     if (p.skyMode != 0) {
         float s = clamp(sky.sample(lin, uv).r, 0.0, 1.0);
         m *= p.skyMode == 1 ? s : 1.0 - s;
     }
-    if (p.subjectMode == 3) {
-        m = 0.0;
-    } else if (p.subjectMode != 0) {
+    if (p.subjectMode == 1 || p.subjectMode == 2) {
         float s = clamp(subject.sample(lin, uv).r, 0.0, 1.0);
         m *= p.subjectMode == 1 ? s : 1.0 - s;
     }
@@ -264,6 +262,11 @@ kernel void adjApply(texture2d<float, access::read_write> acc       [[texture(0)
         float r = (1.0 - smoothstep(w * 0.6, w, d)) * smoothstep(0.04, 0.15, hsv.y);
         m *= p.hueRange.w > 1.5 ? 1.0 - r : r;
     }
+    // „Umkehren“ samt Himmel und Bereichen, dann Gemaltes auf der fertigen Maske, danach noch einmal umgekehrt.
+    if (p.extra3.z != 0.0) m = 1.0 - m;
+    if (p.hasPaintMask == 2) m *= pm;
+    if (p.extra3.w != 0.0) m = 1.0 - m;
+    if (p.subjectMode == 3) m = 0.0;   // kein Motiv gefunden: nirgends
     // Dichte: Schwarz der Maske wird zu Grau.
     m = 1.0 - (1.0 - m) * p.extra3.x;
 
