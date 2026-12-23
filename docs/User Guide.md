@@ -855,20 +855,28 @@ The former building blocks *Local Development*, *Color Balance*, *Curves* and *L
 | **Sky Gradient** | darken or tint the upper sky | drag a line with Gradient (L) |
 | **Depth Mask** | brighten dark rocks without sky and water | Soft Light, white; under *Refine …*, bring the black and white points together until only the rocks are white in the mask view (M) |
 | **Star Denoise** | night sky | blur, noise (≈ 2.5%), stars from, brighten stars; the mask is set to *Sky*, touch up rock edges with the eraser (E) |
-| **Repair** | flares, branches, fringes | see below |
+| **Repair** | removing people and objects, flares, branches, fringes | see below |
 
 ### Repair
 
-Paint over the flaw with Heal (Q); on another layer, Q creates a repair layer. The app automatically looks for the source nearby.
-**⌥-click** sets the source by hand; the offset then also applies to further strokes. “Automatic Source” switches back.
+Choose Heal (Q) and paint over the flaw; on another layer, Q creates a repair layer.
+
+**Removing people, animals or objects:** *Remove (Content)* is the default. Paint over the object and its shadow in one
+stroke, with a little margin. After a moment the area is filled with real pieces of the surroundings. If the result does
+not fit, *Another Attempt* shows up to eight versions. If a remnant is left, simply paint over it again. With *Object*
+instead of *Brush*, one click on the object is enough (AI model required). It works best on grass, water, rock and sky;
+spots where several edges meet are difficult.
+
+**In the other modes** the app automatically looks for the source nearby. **⌥-click** sets the source by hand; the
+offset then also applies to further strokes. “Automatic Source” switches back.
 
 | Mode | Effect |
 |---|---|
+| Remove (Content) | rebuilds the area from matching pieces of the surroundings |
 | Heal | copy with matched brightness and color, seamless |
 | Clone | pure copy |
 | Clone: Darken | replaces only pixels that are brighter than the source: bright fringes on the sky disappear, the rock stays |
 | Clone: Lighten | against dark fringes |
-| Remove (Content) | fills people or objects from the surroundings |
 
 “Remove Last Stroke” takes back the last stroke; ⌘Z works too.
 

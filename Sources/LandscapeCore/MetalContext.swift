@@ -55,7 +55,7 @@ public final class MetalContext: @unchecked Sendable {
         }
         self.device = device
         self.queue = queue
-        self.library = try device.makeLibrary(source: Shaders.source + DevelopShaders.source + CompositeShaders.source + LightShaders.source + RepairShaders.source + SeascapeShaders.source + RefineShaders.source + LayerCacheShaders.source + SkyShaders.source + StarShaders.source + HDRShaders.source + PanoShaders.source + NightShaders.source + AstroShaders.source + DepthShaders.source + SegmentShaders.source + AlignShaders.source + MontageShaders.source + DenoiseShaders.source, options: nil)
+        self.library = try device.makeLibrary(source: Shaders.source + DevelopShaders.source + CompositeShaders.source + LightShaders.source + RepairShaders.source + ContentFillShaders.source + SeascapeShaders.source + RefineShaders.source + LayerCacheShaders.source + SkyShaders.source + StarShaders.source + HDRShaders.source + PanoShaders.source + NightShaders.source + AstroShaders.source + DepthShaders.source + SegmentShaders.source + AlignShaders.source + MontageShaders.source + DenoiseShaders.source, options: nil)
         self.ciContext = CIContext(mtlCommandQueue: queue, options: [
             .workingColorSpace: Self.linearSpace,
             .workingFormat: CIFormat.RGBAh,

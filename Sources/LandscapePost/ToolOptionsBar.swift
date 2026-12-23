@@ -169,7 +169,7 @@ struct ToolOptionsBar: View {
                 Button {
                     app.checkpoint()
                     app.project?[edits: light.scope][ri].repairs.indices.last.map {
-                        app.project?[edits: light.scope][ri].repairs[$0].variant = (v + 1) % 8
+                        app.project?[edits: light.scope][ri].repairs[$0].tryVariant((v + 1) % 8)
                     }
                 } label: {
                     Label("Versuch \(v + 1)", systemImage: "arrow.triangle.2.circlepath")

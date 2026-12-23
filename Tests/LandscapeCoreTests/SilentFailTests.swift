@@ -5,6 +5,10 @@ import Metal
 
 /// Bedienungen, die früher still nichts oder das Falsche taten. Testbild: oben blauer Himmel, unten dunkles Orange.
 @MainActor final class SilentFailTests: XCTestCase {
+    // Ohne KI-Modell: Sonst lädt „Objekt auswählen“ es im Hintergrund, und der Testlauf kann mitten darin enden.
+    override func setUp() async throws { ModelStore.directoryOverride = URL(fileURLWithPath: "/nicht/da") }
+    override func tearDown() async throws { ModelStore.directoryOverride = nil }
+
     let W = 400, H = 300
     let sky = CGPoint(x: 200, y: 60), ground = CGPoint(x: 200, y: 240), corner = CGPoint(x: 30, y: 270)
 

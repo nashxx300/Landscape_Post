@@ -146,6 +146,7 @@ extension RepairStroke {
         offset.fix([0, 0], -10, 10)
         variant?.clamp(0, 10_000)
         expand?.clamp(-1_000, 1_000)
+        if let f = fill, !f.isPending, !f.isPlausible { fill = nil }
         return !points.isEmpty || maskData != nil
     }
 }

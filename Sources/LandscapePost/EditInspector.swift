@@ -723,7 +723,7 @@ struct SpecialLayerPanel: View {
                             Button {
                                 layer.update {
                                     guard !$0.repairs.isEmpty else { return }
-                                    $0.repairs[$0.repairs.count - 1].variant = (v + 1) % 8
+                                    $0.repairs[$0.repairs.count - 1].tryVariant((v + 1) % 8)
                                 }
                             } label: {
                                 Label("Anderer Versuch (\(v + 1)/8)", systemImage: "arrow.triangle.2.circlepath")
@@ -734,7 +734,7 @@ struct SpecialLayerPanel: View {
                                 IconButton("1.circle", tr("Zurück zu Versuch 1")) {
                                     layer.update {
                                         guard !$0.repairs.isEmpty else { return }
-                                        $0.repairs[$0.repairs.count - 1].variant = 0
+                                        $0.repairs[$0.repairs.count - 1].tryVariant(0)
                                     }
                                 }
                             }

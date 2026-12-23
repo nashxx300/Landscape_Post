@@ -138,6 +138,7 @@ final class LightModel {
     func render(_ app: AppModel) {
         self.app = app
         scheduler.request()
+        canvas.refreshFills()
     }
 
     @ObservationIgnored private lazy var scheduler = RenderScheduler("Ebenen & Masken") { [weak self] in

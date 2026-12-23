@@ -306,6 +306,8 @@ public struct RepairStroke: Codable, Equatable, Sendable {
     public var variant: Int?
     /// Zusätzliche Masken-Erweiterung in Pixeln (Nachjustieren).
     public var expand: Double?
+    /// Füllplan für „Entfernen (Inhalt)“; fehlt in Projekten bis Version 0.5.1, die sehen weiter aus wie bisher.
+    public var fill: RepairFill?
     public init(points: [[Double]], radius: Double, maskData: Data? = nil) {
         self.points = points
         self.radius = radius

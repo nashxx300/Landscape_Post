@@ -899,15 +899,24 @@ Frühere Bausteine *Lokale Entwicklung*, *Farbbalance*, *Gradationskurven* und *
 | **Himmelsverlauf** | Himmel oben abdunkeln oder tönen | mit Verlauf (L) Linie ziehen |
 | **Tiefenmaske** | dunkle Felsen aufhellen, ohne Himmel und Wasser | Weiches Licht, Weiß; unter *Verfeinern …* Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht (M) nur die Felsen weiß sind |
 | **Sterne entrauschen** | Nachthimmel | Weichzeichnen, Rauschen (≈ 2,5 %), Sterne ab, Sterne aufhellen; Maske steht auf *Himmel*, Felskanten mit dem Radierer (E) nacharbeiten |
-| **Reparatur** | Flares, Äste, Säume | siehe unten |
+| **Reparatur** | Menschen und Gegenstände entfernen, Flares, Äste, Säume | siehe unten |
 
 ### Reparatur
 
-Reparieren (Q) über die Störung malen; auf einer anderen Ebene legt Q eine Reparaturebene an. Die Quelle sucht die App automatisch in der Nähe. **⌥-Klick** setzt die
-Quelle von Hand; der Versatz gilt dann auch für weitere Striche. „Automatisch“ schaltet zurück.
+Reparieren (Q) wählen und über die Störung malen; auf einer anderen Ebene legt Q eine Reparaturebene an.
+
+**Menschen, Tiere oder Gegenstände entfernen:** Voreingestellt ist *Entfernen (Inhalt)*. Das Objekt samt Schatten in
+einem Zug übermalen, ruhig mit etwas Rand. Nach einem Moment ist die Fläche mit echten Stücken der Umgebung gefüllt.
+Passt das Ergebnis nicht, zeigt *Anderer Versuch* bis zu acht Fassungen. Bleibt ein Rest stehen, einfach noch einmal
+darübermalen. Mit *Objekt* statt *Pinsel* genügt ein Klick auf das Objekt (KI-Modell nötig). Am besten klappt es auf
+Wiese, Wasser, Fels und Himmel; schwierig sind Stellen, an denen mehrere Kanten zusammenlaufen.
+
+**Bei den anderen Modi** sucht die App die Quelle automatisch in der Nähe. **⌥-Klick** setzt die Quelle von Hand; der
+Versatz gilt dann auch für weitere Striche. „Automatisch“ schaltet zurück.
 
 | Modus | Wirkung |
 |---|---|
+| Entfernen (Inhalt) | setzt die Fläche aus passenden Stücken der Umgebung neu zusammen |
 | Reparieren | Kopie mit angeglichener Helligkeit und Farbe, nahtlos |
 | Stempel | reine Kopie |
 | Stempel: Abdunkeln | ersetzt nur Pixel, die heller sind als die Quelle: helle Säume am Himmel verschwinden, der Fels bleibt |

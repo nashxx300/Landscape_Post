@@ -222,7 +222,7 @@ kernel void repairCompose(texture2d<float, access::sample> cur    [[texture(0)]]
 
 extension LightEngine {
     /// Strich- oder Objektmaske in der Größe w×h (weiche Kante), zwischengespeichert.
-    private func strokeMask(_ s: RepairStroke, _ w: Int, _ h: Int) -> MTLTexture {
+    func strokeMask(_ s: RepairStroke, _ w: Int, _ h: Int) -> MTLTexture {
         var hs = Hasher()
         hs.combine(s.points); hs.combine(s.radius); hs.combine(s.maskData); hs.combine(s.expand)
         hs.combine(s.mode == nil || s.mode == .heal || s.mode == .inpaint)
@@ -276,6 +276,17 @@ extension LightEngine {
             let mask = strokeMask(s, w, h)
             let off = SIMD2<Float>(Float(s.offset[0]), Float(s.offset[1]))
             let mode = (s.mode ?? .heal).gpu
+            if mode == 4, s.fill?.isPending == true { continue }
+            if mode == 4, let f = s.fill, let plan = planTexture(f) {
+                let box = SIMD4<Float>(Float(f.box[0]), Float(f.box[1]), Float(f.box[2]), Float(f.box[3]))
+                ctx.dispatch(cb, "fillDiff", [cur, mask, plan, levels[0]]) { $0.set(box, 0) }
+                for k in 1..<levels.count { ctx.dispatch(cb, "pushDown", [levels[k - 1], levels[k]]) }
+                for k in stride(from: levels.count - 2, through: 0, by: -1) { ctx.dispatch(cb, "pullUp", [levels[k + 1], levels[k]]) }
+                let next = ctx.makeTexture(w, h)
+                ctx.dispatch(cb, "fillCompose", [cur, mask, plan, levels[0], next]) { $0.set(box, 0) }
+                cur = next
+                continue
+            }
             if mode == 0 || mode == 4 {
                 if mode == 4 {
                     ctx.dispatch(cb, "repairInpaintInit", [cur, mask, levels[0]])

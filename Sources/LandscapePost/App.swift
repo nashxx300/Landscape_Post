@@ -620,6 +620,18 @@ extension AppModel {
                 }
             }
         }
+        // `--repair "x,y;x,y;…"` übermalt nach 4 s mit „Reparieren“ in einem Zug, wie mit der Maus (UI-Tests).
+        if let i = a.firstIndex(of: "--repair"), i + 1 < a.count {
+            let path = a[i + 1].split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 2 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                guard let size = app.lightUI.canvas.imageSize(), path.count > 1 else { return }
+                app.lightUI.tool = .repair
+                for (k, p) in path.enumerated() {
+                    let at = CGPoint(x: p[0] * Double(size.width), y: p[1] * Double(size.height))
+                    app.lightUI.stroke(PointerEvent(k == 0 ? .began : k == path.count - 1 ? .ended : .moved, at), app)
+                }
+            }
+        }
         // `--align [Kanten|Differenz|Überblenden|Blinken|Geteilt]` öffnet in Kombinieren „Ausrichten prüfen“ (UI-Tests).
         if let i = a.firstIndex(of: "--align") {
             CombineModel.launchAlign = i + 1 < a.count ? AlignMode(rawValue: a[i + 1]) ?? .edges : .edges

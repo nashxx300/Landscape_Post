@@ -57,6 +57,7 @@ public final class LightEngine: @unchecked Sendable {
     private var luts: [UUID: (key: Int, tex: MTLTexture)] = [:]
     /// Strichmasken der Reparatur je Strich und Größe.
     var strokeMasks: [Int: MTLTexture] = [:]
+    var fillPlans: [Int: MTLTexture] = [:]
     /// Ergebnis aller Bausteine unter dem gerade bearbeiteten: Regler ziehen rechnet nur ab dort.
     /// `base` wird festgehalten: sonst kann eine neue Textur an derselben Adresse einen falschen Treffer erzeugen.
     private var prefix: (key: Int, index: Int, tex: MTLTexture, base: MTLTexture)?

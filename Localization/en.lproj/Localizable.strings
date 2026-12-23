@@ -1,6 +1,9 @@
 /* Englisch. Schlüssel sind die deutschen Texte im Code; Platzhalter (%@, %lld, %.1f …) in gleicher Reihenfolge
    oder nummeriert (%1$@). Prüfen: scripts/check-localization.py */
 
+"Entfernt. Noch nicht gut? „Anderer Versuch“ im Panel „Reparatur“, oder ⌘Z" = "Removed. Not good yet? “Another Attempt” in the “Repair” panel, or ⌘Z";
+"Passende Stücke der Umgebung werden gesucht …" = "Looking for matching pieces of the surroundings …";
+"Radieren wirkt nur auf Ebenen. Etwas aus dem Foto entfernen: Reparieren (Q)" = "The eraser only works on layers. To remove something from the photo: Heal (Q)";
 "\n  %d→%d: %d Zuordnungen, %d passend, Fehler %.2f px" = "\n  %d→%d: %d matches, %d consistent, error %.2f px";
 "\n  %d→%d: %d Zuordnungen, zu wenig Struktur – Schwenk wie bei den Nachbarn, am Bild nachgerückt (%+d, %+d px)" = "\n  %d→%d: %d matches, too little structure – pan like the neighbors, adjusted on the image (%+d, %+d px)";
 "\nDie letzten Änderungen gehen verloren, wenn du fortfährst." = "\nYour latest changes will be lost if you continue.";
@@ -1163,7 +1166,6 @@
 "Radialer Verlauf auf „Weiches Licht“. Radial (T): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche." = "Radial gradient on “Soft Light”. Radial (T): drag an ellipse, rotate it with the handle or the trackpad. Blend If protects the dark areas.";
 "Radialverlauf" = "Radial Gradient";
 "Radieren" = "Erase";
-"Radieren wirkt auf eine Ebene: erst in „Ebenen & Masken“ eine wählen" = "The eraser works on a layer: select one in “Layers & Masks” first";
 "Radiergummi" = "Eraser";
 "Radius" = "Radius";
 "Rahmen" = "Box";

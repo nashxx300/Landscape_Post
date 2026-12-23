@@ -62,6 +62,9 @@ public final class CanvasEditor {
         didSet {
             guard tool != oldValue else { return }
             selection = nil
+            // Reparieren hat eine eigene Pinselgröße: Weder schrumpft der Malpinsel noch vergisst Reparieren seine.
+            if oldValue == .repair { repairBrush = brush; brush = paintBrush ?? brush }
+            if tool == .repair { paintBrush = brush; brush = repairBrush }
             // Modelle schon laden, damit der erste Klick nicht wartet.
             if (tool == .select || (tool == .repair && repairByObject)), Segmenter.shared.isInstalled {
                 Task.detached(priority: .userInitiated) { Segmenter.shared.prepare() }
@@ -90,6 +93,12 @@ public final class CanvasEditor {
             }
         }
     }
+    @ObservationIgnored private var repairBrush: Brush = {
+        var b = Brush()
+        b.radius = 80; b.hardness = 0.8; b.opacity = 1
+        return b
+    }()
+    @ObservationIgnored private var paintBrush: Brush?
     public var sourcePoint: CGPoint?
     public var manualOffset: [Double]?
     /// Anfasser, den die Ansicht unter dem Zeiger gefunden hat (nil = neue Form aufziehen).
@@ -151,7 +160,7 @@ public final class CanvasEditor {
         case .dodgeBurn:
             tool = .brush; brush.hardness = 0; brush.opacity = 0.1; tone = .white
         case .repair:
-            tool = .repair; brush.hardness = 0.8; brush.opacity = 1; brush.radius = min(brush.radius, 80)
+            tool = .repair
         case .vignette, .glow:
             tool = .radial
         case .skyGradient:
@@ -204,7 +213,7 @@ public final class CanvasEditor {
     /// es, bevor man vergeblich malt.
     public var toolHint: String? {
         guard let a = layers.current else {
-            return tool == .erase ? tr("Radieren wirkt auf eine Ebene: erst in „Ebenen & Masken“ eine wählen") : nil
+            return tool == .erase ? tr("Radieren wirkt nur auf Ebenen. Etwas aus dem Foto entfernen: Reparieren (Q)") : nil
         }
         switch tool {
         case .hand: return nil
@@ -510,13 +519,50 @@ public final class CanvasEditor {
         if let sp = sourcePoint, manualOffset == nil {
             manualOffset = [Double(sp.x) - s.points[0][0], Double(sp.y) - s.points[0][1]]
         }
-        s.offset = manualOffset ?? doc.light.findSource(for: s, in: src)
         s.mode = repairMode
+        if repairMode == .inpaint { s.fill = .pending } else { s.offset = manualOffset ?? doc.light.findSource(for: s, in: src) }
         doc.checkpoint()
         doc.project?[edits: scope][i].repairs.append(s)
         strokePoints = []
         lastPoint = nil
+        refreshFills()
     }
+
+    // MARK: Entfernen (Inhalt)
+
+    @ObservationIgnored private var fillTask: Task<Void, Never>?
+
+    /// Rechnet fehlende oder überholte Füllpläne der gewählten Reparaturebene im Hintergrund, einen nach dem anderen.
+    /// Überholt sind sie nach „Anderer Versuch“ oder mit einem neuen Rand; bis dahin gilt der alte Plan.
+    public func refreshFills() {
+        guard fillTask == nil, let a = layers.current, a.kind == .repair,
+              let n = a.repairs.firstIndex(where: \.needsFill), let src = belowImage() else { return }
+        let stroke = a.repairs[n], earlier = Array(a.repairs[..<n]), id = a.id, light = doc.light
+        let isNew = stroke.fill?.isPending == true
+        if isNew { message = tr("Passende Stücke der Umgebung werden gesucht …") }
+        fillTask = Task { [weak self] in
+            // Am Regler „Rand“ nicht jede Zwischenstellung rechnen.
+            if !isNew { try? await Task.sleep(for: .milliseconds(150)) }
+            let fill = await Task.detached(priority: .userInitiated) { light.contentFill(for: stroke, in: src, after: earlier) }.value
+            guard let self else { return }
+            self.fillTask = nil
+            self.attach(fill, to: stroke, layer: id, isNew: isNew)
+            self.refreshFills()
+        }
+    }
+
+    /// Fertigen Plan eintragen, ohne eigenen Rückgängig-Schritt. Wurde der Strich inzwischen geändert oder
+    /// zurückgenommen, verfällt der Plan. Ohne Plan (rundherum zu wenig Bild) wird weich gefüllt wie früher.
+    private func attach(_ fill: RepairFill?, to stroke: RepairStroke, layer id: UUID, isNew: Bool) {
+        let key = stroke.fillKey
+        guard let i = doc.project?[edits: scope].firstIndex(where: { $0.id == id }),
+              let n = doc.project?[edits: scope][i].repairs.firstIndex(where: { $0.needsFill && $0.fillKey == key }) else { return }
+        doc.project?[edits: scope][i].repairs[n].fill = fill
+        if isNew { message = tr("Entfernt. Noch nicht gut? „Anderer Versuch“ im Panel „Reparatur“, oder ⌘Z") }
+    }
+
+    /// Wartet, bis alle Pläne gerechnet sind (Tests).
+    public func waitForFills() async { while let t = fillTask { await t.value } }
 
     // MARK: Objekt auswählen
 
@@ -583,7 +629,7 @@ public final class CanvasEditor {
             do {
                 if let m = try Segmenter.shared.mask(src, points: points, box: box, width: size.width, height: size.height) {
                     png = light.maskPNGData(from: m)
-                    if manual == nil, let png {
+                    if manual == nil, mode != .inpaint, let png {
                         var probe = RepairStroke(points: [], radius: 0, maskData: png)
                         probe.mode = mode
                         offset = light.findSource(for: probe, in: src)
@@ -603,9 +649,11 @@ public final class CanvasEditor {
                 var s = RepairStroke(points: [], radius: 0, maskData: png)
                 s.mode = mode
                 s.offset = resolvedOffset
+                if mode == .inpaint { s.fill = .pending }
                 self.doc.checkpoint()
                 self.doc.project?[edits: self.scope][idx].repairs.append(s)
                 self.message = tr("Objekt entfernt – mit ⌘Z rückgängig, weitere anklicken oder Rahmen ziehen")
+                self.refreshFills()
             }
         }
     }
