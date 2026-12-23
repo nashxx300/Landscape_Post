@@ -940,9 +940,9 @@ do {
                   "⌘G / ⇧⌘G")
             check(CommandID.matching("q", []) == [.toolRepair, .toggleSource], "Q: Reparieren bzw. Aufnahme allein")
             check(CommandID.matching("t", []) == [.toolRadial] && CommandID.matching("f", []) == [.toolRadial], "T und F = Radial")
-            let keys = CommandID.allCases.flatMap { c in c.shortcuts.map { ($0, c) } }
-            let clash = Dictionary(grouping: keys, by: \.0).filter { $0.value.count > 1 }.map { $0.key.display + ": " + $0.value.map(\.1.rawValue).joined(separator: "/") }
-            check(clash.sorted() == ["Q: toolRepair/toggleSource"], "keine weiteren doppelten Kürzel \(clash)")
+            let free = ShortcutStore(defaults: nil)
+            let clash = CommandID.allCases.filter { c in c.defaultShortcuts.contains { !free.conflicts($0, for: c).isEmpty } }
+            check(clash.isEmpty, "keine Taste in einer Station doppelt \(clash)")
             check(CommandID.groupLayer.tooltip == "In neue Gruppe (⌘G)", "Tooltip mit Kürzel")
             ed.selected = nil
             check(!ed.canPerform(.groupLayer) && !ed.canPerform(.deleteLayer) && ed.canPerform(.newGroup), "ohne Auswahl: nur Neues")

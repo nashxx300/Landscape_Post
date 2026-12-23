@@ -1,4 +1,5 @@
 import Metal
+import LandscapeEditor
 import SwiftUI
 import LandscapeCore
 
@@ -21,7 +22,7 @@ struct LiveHistogramPanel: View {
 
     var body: some View {
         Panel(tr("Histogramm"), icon: "chart.bar.xaxis", id: "tool.histogram", accessory: {
-            IconToggle("exclamationmark.triangle", tr("Beschnittwarnung (J)"), isOn: $light.clipping)
+            IconToggle("exclamationmark.triangle", tr("Beschnittwarnung\(CommandID.toggleClipping.hint)"), isOn: $light.clipping)
         }) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5)
@@ -44,12 +45,12 @@ struct LiveHistogramPanel: View {
                 // Klickbare Beschnitt-Dreiecke oben links (Tiefen) und oben rechts (Lichter)
                 HStack {
                     clippingTriangle(active: shadowClipped, color: .cyan,
-                                     tip: shadowClipped ? tr("Tiefen beschnitten – Klick zeigt Beschnitt im Bild (J)")
-                                                        : tr("Tiefen-Beschnittwarnung ein/aus (J)"))
+                                     tip: shadowClipped ? tr("Tiefen beschnitten – Klick zeigt Beschnitt im Bild\(CommandID.toggleClipping.hint)")
+                                                        : tr("Tiefen-Beschnittwarnung ein/aus\(CommandID.toggleClipping.hint)"))
                     Spacer()
                     clippingTriangle(active: highlightClipped, color: .red,
-                                     tip: highlightClipped ? tr("Lichter beschnitten – Klick zeigt Beschnitt im Bild (J)")
-                                                           : tr("Lichter-Beschnittwarnung ein/aus (J)"))
+                                     tip: highlightClipped ? tr("Lichter beschnitten – Klick zeigt Beschnitt im Bild\(CommandID.toggleClipping.hint)")
+                                                           : tr("Lichter-Beschnittwarnung ein/aus\(CommandID.toggleClipping.hint)"))
                 }
                 .padding(4)
                 .frame(maxHeight: .infinity, alignment: .top)

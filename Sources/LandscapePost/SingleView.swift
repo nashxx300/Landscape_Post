@@ -159,13 +159,13 @@ struct SingleView<Info: View>: View {
         HStack(spacing: 12) {
             Button { showInfo.toggle(); refocus() } label: { Image(systemName: "sidebar.left") }
                 .buttonStyle(.borderless)
-                .tip(tr("Info- und Ordnerleiste links ein-/ausblenden (I)"))
+                .tip(tr("Info- und Ordnerleiste links ein-/ausblenden\(CommandID.toggleInfo.hint)"))
             if let closeLoupe {
                 Button { closeLoupe(); refocus() } label: {
                     Label("Raster", systemImage: "square.grid.2x2")
                 }
                 .controlSize(.small)
-                .tip(tr("Zurück zur Rasteransicht (G oder Esc)"))
+                .tip(tr("Zurück zur Rasteransicht (\(CommandID.toggleGallery.keyText) oder Esc)"))
             }
             // Die Serienliste mit ihrem Filter ist im Einzelbild eingeklappt, darum hier.
             StarsFilterPicker(lib: lib).labelsHidden().fixedSize().controlSize(.small)
@@ -381,7 +381,7 @@ struct CardImportBar: View {
                 .controlSize(.small)
                 .buttonStyle(.bordered)
                 .fixedSize()
-                .tip(tr("Zwischen Rasteransicht und Einzelbild umschalten (G)"))
+                .tip(tr("Zwischen Rasteransicht und Einzelbild umschalten\(CommandID.toggleGallery.hint)"))
             }
             Image(systemName: isCard ? "sdcard" : "folder")
             Text(isCard ? "Speicherkarte" : "Ordner sichten")

@@ -272,7 +272,7 @@ import Metal
         XCTAssertEqual(CommandID.matching("5", typed: "[", .option), [.brushSmaller])
         XCTAssertEqual(CommandID.matching("6", typed: "]", .option), [.brushLarger])
         XCTAssertEqual(CommandID.matching("[", typed: "[", []), [.brushSmaller])
-        XCTAssertEqual(CommandID.matching("6", typed: "6", []), [.statusRejected])
+        XCTAssertEqual(CommandID.matching("6", typed: "6", [], in: .light), [.statusRejected])
         XCTAssertEqual(CommandID.matching("m", typed: "µ", .option), [.toggleMaskBlackWhite])
         XCTAssertEqual(CommandID.matching("5", typed: "∞", .option), [])
     }

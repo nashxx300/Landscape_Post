@@ -49,7 +49,7 @@ extension AppModel {
         guard let p = project else { return }
         clipboard = AdjustmentClipboard(project: p, light: light)
         let n = clipboard!.count
-        report(tr("Anpassungen von „\(p.name)“ kopiert (\(n) \(n == 1 ? tr("Eintrag") : tr("Einträge"))) – ⇧⌘V wendet sie an"))
+        report(tr("Anpassungen von „\(p.name)“ kopiert (\(n) \(n == 1 ? tr("Eintrag") : tr("Einträge"))) – \(CommandID.applyAdjustments.keyText) wendet sie an"))
     }
 
     func applyAdjustments() {
@@ -193,7 +193,7 @@ struct ClipboardList: View {
                 Text("Weitere Bilder im Session-Streifen mit ⌘- oder ⇧-Klick markieren.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Noch nichts kopiert. ⇧⌘C merkt die Anpassungen des offenen Bildes, ⇧⌘V wendet sie auf das nächste an.")
+                Text("Noch nichts kopiert. \(CommandID.copyAdjustments.keyText) merkt die Anpassungen des offenen Bildes, \(CommandID.applyAdjustments.keyText) wendet sie auf das nächste an.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Jetzt kopieren") { app.copyAdjustments() }
                     .disabled(!app.canCopyAdjustments)

@@ -24,20 +24,25 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/LandscapePost "$APP/Contents/MacOS/LandscapePost"
 strip -S -x "$APP/Contents/MacOS/LandscapePost"
-# App-Icon: aus scripts/make-icon.swift, nur neu zeichnen, wenn das Skript neuer ist.
-ICNS=build/AppIcon.icns
-if [[ ! -f $ICNS || scripts/make-icon.swift -nt $ICNS ]]; then
-  SET=build/AppIcon.iconset
-  rm -rf $SET && mkdir -p $SET
-  swift scripts/make-icon.swift $SET/icon_512x512@2x.png
+# App-Icon: Ebenen-Icon Design/AppIcon.icon (gezeichnet von scripts/make-icon.py). actool macht daraus Assets.car mit
+# heller, dunkler und getönter Fassung; ohne Xcode bleibt das fertige Bild.
+ICONS=build/icon
+rm -rf $ICONS && mkdir -p $ICONS
+if xcrun --find actool >/dev/null 2>&1 && xcrun actool Design/AppIcon.icon --compile $ICONS --app-icon AppIcon \
+     --platform macosx --target-device mac --minimum-deployment-target 26.0 --development-region en \
+     --output-partial-info-plist $ICONS/icon.plist >$ICONS/actool.log 2>&1 && [[ -f $ICONS/Assets.car && -f $ICONS/AppIcon.icns ]]; then
+  cp $ICONS/Assets.car "$APP/Contents/Resources/"
+else
+  echo "Hinweis: actool (Xcode) fehlt oder scheitert – einfaches App-Icon (siehe $ICONS/actool.log)"
+  SET=$ICONS/AppIcon.iconset
+  mkdir -p $SET
   for s in 16 32 128 256 512; do
-    sips -z $s $s $SET/icon_512x512@2x.png --out $SET/icon_${s}x${s}.png >/dev/null
-    [[ $s != 512 ]] && sips -z $((s*2)) $((s*2)) $SET/icon_512x512@2x.png --out $SET/icon_${s}x${s}@2x.png >/dev/null
+    sips -z $s $s Design/AppIcon.png --out $SET/icon_${s}x${s}.png >/dev/null
+    sips -z $((s*2)) $((s*2)) Design/AppIcon.png --out $SET/icon_${s}x${s}@2x.png >/dev/null
   done
-  iconutil -c icns $SET -o $ICNS
-  rm -rf $SET
+  iconutil -c icns $SET -o $ICONS/AppIcon.icns
 fi
-cp $ICNS "$APP/Contents/Resources/AppIcon.icns"
+cp $ICONS/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Hilfe: Bedienungsanleitung mit Bildschirmfotos (Menü Hilfe)
 mkdir -p "$APP/Contents/Resources/Hilfe"
 cp docs/Bedienungsanleitung.md "docs/User Guide.md" "$APP/Contents/Resources/Hilfe/"
@@ -55,6 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
   <key>CFBundleExecutable</key><string>LandscapePost</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>

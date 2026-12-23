@@ -22,7 +22,7 @@ public enum MaskAutoDisplay: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .whileMasking: tr("Beim Maskieren")
         case .always: tr("Immer")
-        case .off: tr("Nie (nur mit M)")
+        case .off: tr("Nie (nur mit \(CommandID.toggleMask.keyText))")
         }
     }
 }

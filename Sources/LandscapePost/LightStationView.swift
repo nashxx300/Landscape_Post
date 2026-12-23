@@ -320,7 +320,7 @@ final class LightModel {
             return true
         }
         if app.stepSessionStrip(e) { return true }
-        return CommandID.matching(e).contains { perform($0, app) }
+        return CommandID.matching(e, in: app.station.stationID).contains { perform($0, app) }
     }
 
     /// Führt einen Befehl aus: Werkzeuge und Ansicht hier, Ebenen im LayerEditor (mit passendem Werkzeug danach).

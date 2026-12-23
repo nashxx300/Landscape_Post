@@ -1,4 +1,5 @@
 import LandscapeCore
+import LandscapeEditor
 import SwiftUI
 
 /// Pinselgröße, Härte und Deckkraft – im Aufklappfenster der Werkzeugleiste und per Rechtsklick ins Bild.
@@ -32,5 +33,5 @@ struct BrushSettings: View {
 
 extension LightModel {
     var brushPresets: [(String, Double, Double)] { [(tr("Weich 100 %"), 0, 1), (tr("Weich 10 % (D&B)"), 0, 0.1), (tr("Hart"), 1, 1)] }
-    var brushHint: String { tr("Rechtsklick ins Bild · rechts ziehen: ↔ Größe, ↕ Härte · [ ] Größe · X Malen/Radieren · Leertaste halten = verschieben") }
+    var brushHint: String { tr("Rechtsklick ins Bild · rechts ziehen: ↔ Größe, ↕ Härte · \(CommandID.brushSmaller.keyText) \(CommandID.brushLarger.keyText) Größe · \(CommandID.swapColor.keyText) Malen/Radieren · Leertaste halten = verschieben") }
 }

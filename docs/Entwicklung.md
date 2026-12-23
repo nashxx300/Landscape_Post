@@ -7,8 +7,8 @@ Bauen und Testen. Für Nutzer: [README](../README.md), [Bedienungsanleitung](Bed
 | Teil | Inhalt |
 |---|---|
 | `Sources/LandscapeCore` | RAW, Ausrichten, Kombinieren, Ebenen, Metal-Shader |
-| `Sources/LandscapeEditor` | Bearbeitungslogik ohne Oberfläche |
-| `Sources/LandscapePost` | Mac-Oberfläche (SwiftUI) |
+| `Sources/LandscapeEditor` | Bearbeitungslogik ohne Oberfläche, darunter Befehlskatalog und eigene Tastenbelegung (`ShortcutStore`) |
+| `Sources/LandscapePost` | Mac-Oberfläche (SwiftUI), darunter das schwebende Fenster zur Tastenbelegung (`ShortcutPanel`) |
 | `Sources/lp-cli` | Kommandozeile zum Testen und Messen |
 | `Packages/Photo_sort` | Sichten, Import, Sessions |
 
@@ -19,9 +19,12 @@ Eine ältere Version nur mit Kopien von Varianten verwenden: Felder, die sie nic
 ## Bauen und starten
 
 ```sh
-./scripts/make-app.sh          # → build/Landscape Post.app (Icon aus scripts/make-icon.swift)
+./scripts/make-app.sh          # → build/Landscape Post.app
 open "build/Landscape Post.app"
 ```
+
+Das App-Icon liegt als Ebenen-Icon in `Design/AppIcon.icon`, gezeichnet von `scripts/make-icon.py`
+(mit `--png` auch `Design/AppIcon.png`). `make-app.sh` übersetzt es mit `actool`; ohne Xcode nimmt es das PNG.
 
 Oder `Package.swift` in Xcode öffnen und das Schema *LandscapePost* starten.
 Zum Testen: `open "build/Landscape Post.app" --args --session SESSION` bzw. `--folder ORDNER` bzw. `--project PAKET --station 4`;

@@ -155,7 +155,7 @@ struct SessionSidebarSections: View {
 
     @ViewBuilder private func folderMenu(_ u: URL) -> some View {
         Button("Als Capture-Ordner festlegen (Import-Ziel)") { app.updateSession { try $0.setFolder(.capture, u) } }
-        Button("Als Auswahl-Ordner festlegen (⌘J)") { app.updateSession { try $0.setFolder(.selects, u) } }
+        Button("Als Auswahl-Ordner festlegen\(CommandID.moveToSelects.hint)") { app.updateSession { try $0.setFolder(.selects, u) } }
         Button("Als Ausgabe-Ordner festlegen") { app.updateSession { try $0.setFolder(.output, u) } }
         Divider()
         Button("Auswahl hierher verschieben") { app.moveSelected(to: u) }
@@ -207,8 +207,8 @@ struct SessionPhotoMenu: View {
             if app.isShowingTrash {
                 Button("Wiederherstellen", action: act { app.restoreFromTrash() })
             } else {
-                Button("Nach Auswahl verschieben (⌘J)", action: act { app.moveToSelects() })
-                Button("In den Session-Papierkorb (⌘⌫)", action: act { app.moveToTrash() })
+                Button("Nach Auswahl verschieben\(CommandID.moveToSelects.hint)", action: act { app.moveToSelects() })
+                Button("In den Session-Papierkorb\(CommandID.moveToTrash.hint)", action: act { app.moveToTrash() })
             }
             Menu("Verschieben nach") {
                 Button(loc(SessionFolderRole.capture.title) + tr(" (Ziel)"), action: act { app.moveSelected(to: s.url(.capture)) })
@@ -320,8 +320,6 @@ struct SessionSheetView: View {
             }
         case .bulkEdit(let photos):
             BulkEditView(app: app, photos: photos)
-        case .shortcuts:
-            ShortcutsSheet(station: app.station)
         case .newSmartAlbum(let a): SmartAlbumSheet(app: app, album: a ?? SmartAlbum(name: tr("Intelligentes Album"), rule: SmartRule()))
         case .newFolder(let parent):
             NameSheet(title: tr("Neuer Unterordner in \(parent.lastPathComponent)"), prompt: tr("Name"),
@@ -427,7 +425,7 @@ struct NewSessionSheet: View {
             }
             .formStyle(.grouped)
             .frame(width: 460, height: canReuseWindow ? 420 : 380)
-            Text("Legt \(parent.lastPathComponent)/\(NameTemplate.safe(name.isEmpty ? "…" : name))/ mit den Ordnern an. Die RAWs kommen per Import (⇧⌘I) in den Capture-Ordner.")
+            Text("Legt \(parent.lastPathComponent)/\(NameTemplate.safe(name.isEmpty ? "…" : name))/ mit den Ordnern an. Die RAWs kommen per Import\(CommandID.importPhotos.hint) in den Capture-Ordner.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(width: 460, alignment: .leading)
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red).frame(width: 460, alignment: .leading)

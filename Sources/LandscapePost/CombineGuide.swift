@@ -184,7 +184,7 @@ enum CombineGuide {
         }
         if upper.contains(where: { $0.stack?.skyOnly == true }) {
             out.append(.init(symbol: "slider.horizontal.3",
-                             text: tr("Entwickeln (⌘2): Vorgabe „Milchstraße“ als Startpunkt, Belichtung nach Bedarf. In „Licht & Farbe“ helfen „Sterne entrauschen“ und Himmel-Masken.")))
+                             text: tr("Entwickeln\(CommandID.station2.hint): Vorgabe „Milchstraße“ als Startpunkt, Belichtung nach Bedarf. In „Licht & Farbe“ helfen „Sterne entrauschen“ und Himmel-Masken.")))
         }
         for l in upper where l.stack != nil && l.stack?.skyOnly != true {
             out.append(.init(symbol: "square.stack.3d.up",
@@ -198,7 +198,7 @@ enum CombineGuide {
         }
         for l in upper where l.stack == nil && role(l) == .sunstar {
             out.append(.init(symbol: "sun.max.fill",
-                             text: painted(l) ? tr("Sonnenstern eingesetzt – mit D die Ausrichtung prüfen.") : tr("Sonnenstern-Ebene wählen und „Sonnenstern einsetzen“."),
+                             text: painted(l) ? tr("Sonnenstern eingesetzt – mit \(CommandID.toggleDifference.keyText) die Ausrichtung prüfen.") : tr("Sonnenstern-Ebene wählen und „Sonnenstern einsetzen“."),
                              done: painted(l), layer: l.id))
         }
         for l in upper where l.stack == nil && role(l) == .stars {
@@ -206,7 +206,7 @@ enum CombineGuide {
                              text: painted(l) ? tr("Sterne über dem Himmel – Kante am Horizont prüfen.") : tr("Sterne: Ebene wählen und den Himmel als Maske nehmen (Wolken-Symbol unter „Maske“)."),
                              done: painted(l), layer: l.id))
         }
-        out.append(.init(symbol: "arrow.right.circle", text: tr("Danach weiter zu „Licht & Farbe“ (⌘4).")))
+        out.append(.init(symbol: "arrow.right.circle", text: tr("Danach weiter zu „Licht & Farbe“\(CommandID.station4.hint).")))
         return out
     }
 }

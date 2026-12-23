@@ -340,7 +340,7 @@ final class CombineModel {
     /// Warum der Strich nichts ändern wird, sonst leer.
     private func strokeHint(_ l: Layer) -> String {
         if !l.visible { return tr("Diese Ebene ist ausgeblendet – erst ihr Häkchen setzen, sonst ändert sich am Bild nichts") }
-        if brush.white, !l.hasMask, !clearAbove { return tr("Die Ebene ist hier schon ganz sichtbar – X wechselt auf „Ausblenden“") }
+        if brush.white, !l.hasMask, !clearAbove { return tr("Die Ebene ist hier schon ganz sichtbar – \(CommandID.swapColor.keyText) wechselt auf „Ausblenden“") }
         return ""
     }
 
@@ -393,8 +393,8 @@ final class CombineModel {
             let e = app.engine
             let px = w.maxShift(width: e.fullBaseWidth, height: e.fullBaseWidth * Double(e.height) / Double(max(e.width, 1)))
             // Restversatz (90-%-Wert) statt Helligkeitsabweichung: vergleichbar auch bei Belichtungsreihen.
-            message = String(format: tr("Lokal ausgerichtet: bis %.0f px verformt, Restversatz bis %.1f → %.1f px (%.1f s) – A prüft"),
-                             px, before.p90, after.p90, Date().timeIntervalSince(t0))
+            message = String(format: tr("Lokal ausgerichtet: bis %.0f px verformt, Restversatz bis %.1f → %.1f px (%.1f s)"),
+                             px, before.p90, after.p90, Date().timeIntervalSince(t0)) + tr(" – \(CommandID.toggleAlign.keyText) prüft")
         } catch {
             message = "\(error)"
         }
@@ -425,7 +425,7 @@ final class CombineModel {
             app.project?.layers[safe: i]?.hasMask = true
             app.maskRevision += 1
             refine(app, around: pt)
-            message = tr("Sonnenstern eingesetzt · ") + message + tr(" · mit dem Pinsel nacharbeiten, Differenz (D) prüfen")
+            message = tr("Sonnenstern eingesetzt · ") + message + tr(" · mit dem Pinsel nacharbeiten, Differenz\(CommandID.toggleDifference.hint) prüfen")
         } catch {
             message = "\(error)"
         }
@@ -470,7 +470,7 @@ final class CombineModel {
             return true
         }
         // Einzelne Tasten über den Befehlskatalog (⌘-Kürzel erledigt die Menüleiste).
-        if !e.modifierFlags.contains(.command), CommandID.matching(e).contains(where: perform) { return true }
+        if !e.modifierFlags.contains(.command), CommandID.matching(e, in: .combine).contains(where: perform) { return true }
         // Pfeiltasten: Ebene fein verschieben (⇧ = 10 px, ⌥ = ¼ px).
         guard let id = selectedLayer, let i = app.project?.layers.firstIndex(where: { $0.id == id }), i > 0 else {
             return false
@@ -626,7 +626,7 @@ struct CombineStationView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             GuideList(items: CombineGuide.plan(p))
-            Hint(tr("Passt die Verrechnung nicht, links unter „Verrechnung“ eine andere wählen. Einzelne Rollen lassen sich in „Entwickeln“ (⌘2) ändern."))
+            Hint(tr("Passt die Verrechnung nicht, links unter „Verrechnung“ eine andere wählen. Einzelne Rollen lassen sich in „Entwickeln“\(CommandID.station2.hint) ändern."))
             HStack {
                 Spacer()
                 if model.isBuilding {
@@ -715,8 +715,8 @@ struct CombineStationView: View {
     private func toolbarItem(_ item: ToolbarItemID) -> some View {
         let empty = app.project?.layers.isEmpty ?? true
         switch item {
-        case .hand: toolToggle(.hand, item, tr("Hand (H)"))
-        case .brush: toolToggle(.brush, item, tr("Maske malen (B)"))
+        case .hand: toolToggle(.hand, item, tr("Hand\(CommandID.toolHand.hint)"))
+        case .brush: toolToggle(.brush, item, tr("Maske malen\(CommandID.toolBrush.hint)"))
         case .moveLayer: toolToggle(.move, item, item.title)
         case .maskColor:
             Button { model.brush.white.toggle() } label: {
@@ -724,7 +724,7 @@ struct CombineStationView: View {
                     .font(.caption)
             }
             .controlSize(.small)
-            .tip(tr("Malfarbe tauschen (X)"))
+            .tip(tr("Malfarbe tauschen\(CommandID.swapColor.hint)"))
         case .momentBrush:
             IconToggle(item.icon, tr("Momentpinsel: Ebenen darüber weichen"), isOn: $model.clearAbove)
         case .brushSettings: brushPopover
@@ -766,7 +766,7 @@ struct CombineStationView: View {
     private var brushSettings: BrushSettings {
         BrushSettings(brush: $model.brush,
                       presets: [(tr("Hart (Fokus)"), 1, 1), (tr("Weich (Himmel)"), 0, 1), (tr("Weich 30 %"), 0, 0.3)],
-                      hint: tr("Rechtsklick ins Bild · rechts ziehen: ↔ Größe, ↕ Härte · [ ] Größe · X Farbe tauschen · Leertaste halten = verschieben"))
+                      hint: tr("Rechtsklick ins Bild · rechts ziehen: ↔ Größe, ↕ Härte · \(CommandID.brushSmaller.keyText) \(CommandID.brushLarger.keyText) Größe · \(CommandID.swapColor.keyText) Farbe tauschen · Leertaste halten = verschieben"))
     }
     private var brushPopover: some View {
         Button {
@@ -799,7 +799,7 @@ struct CombineStationView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text("Momente einmalen").font(.caption.bold())
-                Text("1. Moment anklicken  2. mit dem weichen Pinsel über die Stelle malen, an der diese Welle erscheinen soll  ·  Q = Moment allein ansehen")
+                Text("1. Moment anklicken  2. mit dem weichen Pinsel über die Stelle malen, an der diese Welle erscheinen soll  ·  \(CommandID.toggleSource.keyText) = Moment allein ansehen")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
             }
@@ -1215,7 +1215,7 @@ struct CombineStationView: View {
                 Panel(tr("Maske"), icon: "theatermask.and.paintbrush", id: "combine.mask",
                       help: (role?.isMoment == true || l.stack != nil)
                         ? tr("Momentpinsel: Ebene in der Leiste unten wählen und mit weichem weißem Pinsel einmalen. Darüberliegende Ebenen weichen automatisch (Wellen-Symbol in der Symbolleiste).")
-                        : tr("Pinsel (B): Weiß blendet ein, Schwarz blendet aus (X tauscht). M wechselt die Maskenansicht.")) {
+                        : tr("Pinsel\(CommandID.toolBrush.hint): Weiß blendet ein, Schwarz blendet aus (\(CommandID.swapColor.keyText) tauscht). \(CommandID.toggleMask.keyText) wechselt die Maskenansicht.")) {
                     HStack(spacing: 6) {
                         IconButton("circle.fill", tr("Maske weiß füllen")) { maskOp(i) { app.engine.fillMask(l.id, white: true) } }
                         IconButton("circle", tr("Maske schwarz füllen")) { maskOp(i) { app.engine.fillMask(l.id, white: false) } }
@@ -1235,7 +1235,7 @@ struct CombineStationView: View {
 
                 if l.element == true { elementControls(i, l) } else {
                 Panel(tr("Ausrichten") + (l.manual != nil ? tr(" · Manuell") : ""), icon: "scope", id: "combine.align",
-                      help: tr("A prüft die Ausrichtung (Kanten, Lupen, Restfehler). Pfeiltasten verschieben die Ebene (⇧ = 10 px, ⌥ = ¼ px).")) {
+                      help: tr("\(CommandID.toggleAlign.keyText) prüft die Ausrichtung (Kanten, Lupen, Restfehler). Pfeiltasten verschieben die Ebene (⇧ = 10 px, ⌥ = ¼ px).")) {
                     Picker("Ausrichtung", selection: Binding { l.manual != nil } set: { on in
                         model.selectedLayer = l.id
                         model.setManual(on, app)

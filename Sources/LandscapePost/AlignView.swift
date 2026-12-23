@@ -22,7 +22,7 @@ enum AlignMode: String, CaseIterable, Identifiable {
         case .edges: tr("Kanten der Basis grün, der Ebene magenta – deckungsgleich wird weiß, Versatz zeigt Doppelkanten")
         case .difference: tr("Kantendifferenz: schwarz = deckungsgleich, hell = Versatz (unabhängig von der Belichtung)")
         case .blend: tr("Basis und Ebene übereinander, Belichtung angeglichen – Versatz zeigt sich als Doppelbild")
-        case .blink: tr("Y wechselt zwischen Basis und Ebene – Versatz springt")
+        case .blink: tr("\(CommandID.toggleBefore.keyText) wechselt zwischen Basis und Ebene – Versatz springt")
         case .split: tr("Links die Basis, rechts die Ebene – den Schieber über eine Kante ziehen")
         }
     }
@@ -336,7 +336,7 @@ struct AlignBar: View {
             if model.alignMode == .blink {
                 Button(model.blinkBase ? "Basis" : "Ebene") { model.blinkBase.toggle() }
                     .controlSize(.small)
-                    .tip(tr("Basis/Ebene wechseln (Y)"))
+                    .tip(tr("Basis/Ebene wechseln\(CommandID.toggleBefore.hint)"))
             }
             Spacer(minLength: 4)
             Text(String(format: "%.0f ms", model.renderMillis)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)

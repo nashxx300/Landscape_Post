@@ -213,14 +213,14 @@ public final class CanvasEditor {
     /// es, bevor man vergeblich malt.
     public var toolHint: String? {
         guard let a = layers.current else {
-            return tool == .erase ? tr("Radieren wirkt nur auf Ebenen. Etwas aus dem Foto entfernen: Reparieren (Q)") : nil
+            return tool == .erase ? tr("Radieren wirkt nur auf Ebenen. Etwas aus dem Foto entfernen: Reparieren\(CommandID.toolRepair.hint)") : nil
         }
         switch tool {
         case .hand: return nil
-        case .brush where a.kind == .repair: return tr("Reparaturebene: mit Q reparieren")
+        case .brush where a.kind == .repair: return tr("Reparaturebene: mit \(CommandID.toolRepair.keyText) reparieren")
         case .erase where a.kind == .repair: return tr("Reparaturebene: letzten Strich im Panel entfernen")
         case .select where a.kind == .repair || a.kind.hasPaint: return tr("Objekt auswählen: erst eine Anpassungsebene wählen")
-        case .linear where a.kind == .glow: return tr("Glow hat keinen Verlauf – mit Radial (T) Mitte und Größe setzen")
+        case .linear where a.kind == .glow: return tr("Glow hat keinen Verlauf – mit Radial\(CommandID.toolRadial.hint) Mitte und Größe setzen")
         case .linear, .radial, .repair:
             // Diese Werkzeuge legen auf einer unpassenden Ebene selbst eine neue an.
             if (a.kind == .repair) != (tool == .repair) { return nil }

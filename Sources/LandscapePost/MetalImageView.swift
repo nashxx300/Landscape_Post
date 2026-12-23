@@ -304,7 +304,7 @@ final class ImageMTKView: MTKView, MTKViewDelegate {
             window.makeFirstResponder(self)
         }
         maskKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, let window, e.window === window, window.firstResponder !== self,
+            guard let self, let window, e.window === window, window.firstResponder !== self, !ShortcutPanel.shared.isRecording,
                   !(window.firstResponder is NSText), !SessionStripSettings.shared.gallery,
                   CommandID.matching(e).contains(where: { $0 == .toggleMask || $0 == .toggleMaskBlackWhite }),
                   onKey?(e) == true else { return e }

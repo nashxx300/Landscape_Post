@@ -974,6 +974,28 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 
 ## 10. All keyboard shortcuts
 
+### Viewing and changing the keyboard shortcuts
+
+In the *Help* menu under *Keyboard Shortcuts*: *Show Keyboard Shortcuts* (⌘/, on German keyboards ⇧⌘7),
+*Customize Shortcuts …* and *All Keyboard Shortcuts (Guide)*.
+
+The overview is a floating window: it stays above the working window but does not take the keys away from it. It shows
+the keys of the current station (switchable to *All Stations*), searches by command or key and remembers its position
+and size.
+
+To change a key, choose *Customize …* in the window or *Customize Shortcuts …* in the menu, click a key and press the
+new one. ⌫ removes the key, Esc cancels. If the key already belongs to another command, the window says which one:
+*Use It* gives it to the new command, and the old one loses it. Changed keys are shown in color. The arrow next to
+them brings back the default, *Reset All …* brings back all defaults.
+
+- Menu commands (e.g. *New Session …*) need ⌘, tools in the image and ratings work without ⌘ (also with ⇧ ⌥ ⌃), commands
+  of the layer list can have either.
+- The same key may do different things in different stations (Q in Combine and in Light & Color).
+- Some keys stay fixed, among them ⌘Z / ⇧⌘Z, ⌘C, ⌘V, ⌘W, ⌘Q, Space, ↩, Esc, and the arrow keys and ⌫ without ⌘.
+
+Tooltips, menus and hints always name the current key. Your shortcuts apply to this Mac and are not carried along with
+sessions. The tables here show the defaults.
+
 **Everywhere**
 
 | Key | Effect |
@@ -981,17 +1003,24 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 | ⌘1 – ⌘5 | switch station |
 | ⌘N / ⌥⌘O | new session / open session |
 | ⇧⌘O | open folder (without a session) |
+| ⇧⌘0 | manage sessions |
+| ⌘D | duplicate variant |
 | ⇧⌘K | cull card |
 | ⌘Z / ⇧⌘Z | undo / redo |
 | ⇧⌘C / ⇧⌘V | copy / apply adjustments |
+| ⌘G / ⇧⌘G | into new group / ungroup (Develop, Light & Color) |
+| ⌥⌘↑ / ⌥⌘↓ | bring layer forward / send backward (Develop, Light & Color) |
 | ⇧⌘I | import |
 | ⌘J | move to Selects |
 | ⌘⌫ | move to the session trash |
+| ⇧⌘A / ⌥⌘A | deselect all / invert selection (Cull only) |
 | ⇧⌘N / ⌥⌘N | new album / new smart album |
 | ⌘R | reload |
 | ⌥⌘L / ⌥⌘R | expand and collapse the left / right column |
+| ⇧⌘B | filmstrip on and off (Develop, Light & Color) |
 | ⌘, | settings (language) |
 | ⌘? | help (this guide) |
+| ⌘/ | show / hide keyboard shortcuts |
 
 **Station 1 – Cull**
 
@@ -1002,6 +1031,9 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 | 6 7 8 9 | red, yellow, green, blue |
 | Space, ↩ / Esc | single image on / off |
 | Z | 100% in single image view |
+| G | grid ↔ single image |
+| I | sidebar or info column on and off |
+| + / − | larger / smaller thumbnails |
 | Arrow keys, with ⇧ | navigate, extend the selection |
 
 **Image view (stations 2–5)**
@@ -1023,24 +1055,28 @@ Export is always at full resolution, with all layers. Here too, the warning tria
 | M | mask red on and off (⌥M: black and white) |
 | D | difference |
 | Q | selected layer alone |
+| A | check alignment |
+| \ | mask as overlay (German keyboard: ⇧⌥7) |
 | Arrow keys (⇧ = 10 px, ⌥ = ¼ px) | move the layer |
 
-**Station 4 – Light & Color**
+**Station 4 – Light & Color** (these keys also work in Develop)
 
 | Key | Effect |
 |---|---|
 | H / B / E | hand / paint mask / erase mask |
-| L / T | gradient / radial |
+| L / T or F | gradient / radial |
 | I / Q | color range / heal |
 | W | select object |
 | X | paint ↔ erase (Dodge & Burn: swap color) |
 | [ ] | brush size (German keyboard: ⌥5 / ⌥6) |
-| M | mask view |
+| M | mask view (⌥M: black and white) |
+| 6 / 7 / 8 | status: Discarded (red) / In Progress (yellow) / Done (green) |
 | Y | before/after |
 | ⌥Y | before/after with slider |
 | J | clipping warning |
 | C / R | crop / straighten (landscape here, single image in Develop); ↩ or Esc ends it |
-| G | gallery of the session images ↔ image (also in Develop) |
+| G | gallery of the session images ↔ image |
+| + / − | larger / smaller thumbnails in the gallery |
 | ⌥-click | source for the repair |
 | Rotate on the trackpad | rotate the radial filter |
 

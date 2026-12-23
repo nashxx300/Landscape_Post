@@ -1018,6 +1018,28 @@ Symbolleiste das Clipping.
 
 ## 10. Alle Tastenkürzel
 
+### Tastenbelegung ansehen und ändern
+
+Im Menü *Hilfe* unter *Tastenbelegung*: *Tastenbelegung anzeigen* (⌘/, auf deutschen Tastaturen ⇧⌘7),
+*Tasten anpassen …* und *Alle Tastenkürzel (Anleitung)*.
+
+Die Übersicht ist ein schwebendes Fenster: Es liegt über dem Arbeitsfenster, nimmt ihm aber nicht die Tasten weg.
+Es zeigt die Tasten der aktuellen Station (umschaltbar auf *Alle Stationen*), sucht nach Befehl oder Taste und merkt
+sich Platz und Größe.
+
+Zum Ändern *Anpassen …* im Fenster oder *Tasten anpassen …* im Menü wählen, auf eine Taste klicken und die neue
+drücken. ⌫ entfernt die Taste, Esc bricht ab. Gehört die Taste schon einem anderen Befehl, sagt das Fenster welchem:
+*Übernehmen* gibt sie dem neuen, der alte verliert sie. Geänderte Tasten sind farbig. Der Pfeil daneben holt
+die Vorgabe zurück, *Alle zurücksetzen …* alle Vorgaben.
+
+- Menübefehle (z. B. *Neue Session …*) brauchen ⌘, Werkzeuge im Bild und Bewertungen gehen ohne ⌘ (auch mit ⇧ ⌥ ⌃),
+  Befehle der Ebenenliste beides.
+- Dieselbe Taste darf in verschiedenen Stationen Verschiedenes tun (Q in Kombinieren und in Licht & Farbe).
+- Fest bleiben unter anderem ⌘Z / ⇧⌘Z, ⌘C, ⌘V, ⌘W, ⌘Q, Leertaste, ↩, Esc sowie Pfeiltasten und ⌫ ohne ⌘.
+
+Tooltips, Menüs und Hinweise nennen immer die geltende Taste. Die Belegung gilt für diesen Mac und wird nicht mit
+Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
+
 **Überall**
 
 | Taste | Wirkung |
@@ -1025,17 +1047,24 @@ Symbolleiste das Clipping.
 | ⌘1 – ⌘5 | Station wechseln |
 | ⌘N / ⌥⌘O | neue Session / Session öffnen |
 | ⇧⌘O | Ordner öffnen (ohne Session) |
+| ⇧⌘0 | Sessions verwalten |
+| ⌘D | Variante duplizieren |
 | ⇧⌘K | Karte sichten |
 | ⌘Z / ⇧⌘Z | rückgängig / wiederholen |
 | ⇧⌘C / ⇧⌘V | Anpassungen kopieren / anwenden |
+| ⌘G / ⇧⌘G | in neue Gruppe / Gruppe auflösen (Entwickeln, Licht & Farbe) |
+| ⌥⌘↑ / ⌥⌘↓ | Ebene nach vorne / nach hinten (Entwickeln, Licht & Farbe) |
 | ⇧⌘I | importieren |
 | ⌘J | nach Auswahl (Selects) verschieben |
 | ⌘⌫ | in den Session-Papierkorb |
+| ⇧⌘A / ⌥⌘A | Auswahl aufheben / umkehren (nur Sichten) |
 | ⇧⌘N / ⌥⌘N | neues Album / neues intelligentes Album |
 | ⌘R | neu laden |
 | ⌥⌘L / ⌥⌘R | linke / rechte Spalte ein- und ausklappen |
+| ⇧⌘B | Filmstreifen ein und aus (Entwickeln, Licht & Farbe) |
 | ⌘, | Einstellungen (Sprache) |
 | ⌘? | Hilfe (diese Anleitung) |
+| ⌘/ | Tastenbelegung anzeigen / ausblenden |
 
 **Station 1 – Sichten**
 
@@ -1046,6 +1075,9 @@ Symbolleiste das Clipping.
 | 6 7 8 9 | Rot, Gelb, Grün, Blau |
 | Leertaste, ↩ / Esc | Einzelbild an / aus |
 | Z | 100 % im Einzelbild |
+| G | Raster ↔ Einzelbild |
+| I | Seitenleiste bzw. Info-Spalte ein und aus |
+| + / − | Vorschaubilder größer / kleiner |
 | Pfeiltasten, mit ⇧ | navigieren, Auswahl erweitern |
 
 **Bildansicht (Station 2–5)**
@@ -1067,23 +1099,28 @@ Symbolleiste das Clipping.
 | M | Maske rot ein und aus (⌥M: schwarz-weiß) |
 | D | Differenz |
 | Q | gewählte Ebene allein |
+| A | Ausrichten prüfen |
+| \ | Maske als Overlay (deutsche Tastatur: ⇧⌥7) |
 | Pfeiltasten (⇧ = 10 px, ⌥ = ¼ px) | Ebene verschieben |
 
-**Station 4 – Licht & Farbe**
+**Station 4 – Licht & Farbe** (die Tasten gelten auch in Entwickeln)
 
 | Taste | Wirkung |
 |---|---|
 | H / B / E | Hand / Maske malen / Maske radieren |
-| L / T | Verlauf / Radial |
+| L / T oder F | Verlauf / Radial |
 | I / Q | Farbbereich / Reparieren |
+| W | Objekt auswählen |
 | X | Malen ↔ Radieren (Dodge & Burn: Farbe tauschen) |
 | [ ] | Pinselgröße (deutsche Tastatur: ⌥5 / ⌥6) |
-| M | Maskenansicht |
+| M | Maskenansicht (⌥M: schwarz-weiß) |
+| 6 / 7 / 8 | Status: Ausgeschieden (rot) / In Bearbeitung (gelb) / Fertig (grün) |
 | Y | Vorher/Nachher |
 | ⌥Y | Vorher/Nachher mit Schieber |
 | J | Clipping-Warnung |
 | C / R | Zuschnitt / Gerade ausrichten (Landschaft hier, Einzelbild in Entwickeln); ↩ oder Esc beendet |
-| G | Galerie der Session-Bilder ↔ Bild (auch in Entwickeln) |
+| G | Galerie der Session-Bilder ↔ Bild |
+| + / − | Vorschaubilder in der Galerie größer / kleiner |
 | ⌥-Klick | Quelle für die Reparatur |
 | Trackpad drehen | Radialfilter drehen |
 

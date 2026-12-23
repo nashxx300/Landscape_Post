@@ -52,6 +52,19 @@ public enum CommandID: String, CaseIterable, Sendable {
     case toggleGallery
     // Anpassungen von einem Bild auf andere übertragen
     case copyAdjustments, applyAdjustments
+    // Sessions und Dateien (Menüleiste)
+    case newSession, openSession, manageSessions, openFolder, duplicateVariant, renameVariant
+    case cullCard, cullFolder, importPhotos, moveToSelects, moveToTrash, newAlbum, newSmartAlbum, revealExport, reloadLibrary
+    case selectNone, invertSelection
+    // Fenster und Stationen (Menüleiste)
+    case station1, station2, station3, station4, station5
+    case toggleLeftDock, toggleRightDock, toggleFilmstrip, showHelp, showShortcuts
+    // Export
+    case exportNow, exportAs
+    // Sichten (Tasten in der Galerie und im Einzelbild)
+    case stars0, stars1, stars2, stars3, stars4, stars5, reject
+    case labelRed, labelYellow, labelGreen, labelBlue
+    case loupeZoom, toggleInfo, thumbsLarger, thumbsSmaller
 
     /// Name in Menü und Tooltip.
     public var title: String {
@@ -103,6 +116,40 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .toggleGallery: tr("Galerie")
         case .copyAdjustments: tr("Anpassungen kopieren")
         case .applyAdjustments: tr("Anpassungen anwenden")
+        case .newSession: tr("Neue Session …")
+        case .openSession: tr("Session öffnen …")
+        case .manageSessions: tr("Sessions verwalten …")
+        case .openFolder: tr("Ordner öffnen …")
+        case .duplicateVariant: tr("Variante duplizieren")
+        case .renameVariant: tr("Variante umbenennen …")
+        case .cullCard: tr("Karte sichten …")
+        case .cullFolder: tr("Ordner sichten …")
+        case .importPhotos: tr("Importieren …")
+        case .moveToSelects: tr("Nach Auswahl verschieben")
+        case .moveToTrash: tr("In den Session-Papierkorb")
+        case .newAlbum: tr("Neues Album …")
+        case .newSmartAlbum: tr("Neues intelligentes Album …")
+        case .revealExport: tr("Export im Finder zeigen")
+        case .reloadLibrary: tr("Neu laden")
+        case .selectNone: tr("Auswahl aufheben")
+        case .invertSelection: tr("Auswahl umkehren")
+        case .station1, .station2, .station3, .station4, .station5: tr("\(stationNumber!). Station")
+        case .toggleLeftDock: tr("Linke Spalte")
+        case .toggleRightDock: tr("Rechte Spalte")
+        case .toggleFilmstrip: tr("Filmstreifen (Session-Bilder)")
+        case .showHelp: tr("Landscape Post-Hilfe")
+        case .showShortcuts: tr("Tastenbelegung")
+        case .exportNow: tr("Mit aktivem Rezept exportieren")
+        case .exportAs: tr("Exportieren unter … (Sichern-Dialog)")
+        case .stars0: tr("Ohne Sterne")
+        case .stars1: tr("1 Stern")
+        case .stars2, .stars3, .stars4, .stars5: tr("\(stars!) Sterne")
+        case .reject: tr("Als abgelehnt markieren")
+        case .labelRed, .labelYellow, .labelGreen, .labelBlue: tr("Farbe \(loc(photoLabel!))")
+        case .loupeZoom: tr("Im Einzelbild zwischen Einpassen und 100 % wechseln")
+        case .toggleInfo: tr("Seitenleiste / Info-Spalte ein- oder ausblenden")
+        case .thumbsLarger: tr("Vorschaubilder größer")
+        case .thumbsSmaller: tr("Vorschaubilder kleiner")
         }
     }
 
@@ -153,11 +200,45 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .toggleGallery: "square.grid.3x3"
         case .copyAdjustments: "arrow.up.doc.on.clipboard"
         case .applyAdjustments: "arrow.down.doc"
+        case .newSession: "plus.rectangle.on.folder"
+        case .openSession, .manageSessions: "tray.full"
+        case .openFolder: "folder"
+        case .duplicateVariant: "plus.square.on.square"
+        case .renameVariant: "pencil"
+        case .cullCard: "sdcard"
+        case .cullFolder: "folder.badge.questionmark"
+        case .importPhotos: "square.and.arrow.down"
+        case .moveToSelects: "checkmark.rectangle.stack"
+        case .moveToTrash: "trash"
+        case .newAlbum: "rectangle.stack.badge.plus"
+        case .newSmartAlbum: "gearshape"
+        case .revealExport: "folder"
+        case .reloadLibrary: "arrow.clockwise"
+        case .selectNone: "circle.dashed"
+        case .invertSelection: "circle.lefthalf.filled"
+        case .station1, .station2, .station3, .station4, .station5: "\(stationNumber!).circle"
+        case .toggleLeftDock: "sidebar.left"
+        case .toggleRightDock: "sidebar.right"
+        case .toggleFilmstrip: "film"
+        case .showHelp: "questionmark.circle"
+        case .showShortcuts: "keyboard"
+        case .exportNow, .exportAs: "square.and.arrow.up"
+        case .stars0: "star.slash"
+        case .stars1, .stars2, .stars3, .stars4, .stars5: "star"
+        case .reject: "xmark.circle"
+        case .labelRed, .labelYellow, .labelGreen, .labelBlue: "circle.fill"
+        case .loupeZoom: "1.magnifyingglass"
+        case .toggleInfo: "info.circle"
+        case .thumbsLarger: "plus.circle"
+        case .thumbsSmaller: "minus.circle"
         }
     }
 
-    /// Tastenkürzel. Kürzel mit ⌘ stehen in der Menüleiste; einzelne Tasten wirken, wenn das Bild den Fokus hat.
-    public var shortcuts: [KeyShortcut] {
+    /// Geltende Tastenkürzel: die eigenen (`ShortcutStore`), sonst die Vorgabe.
+    public var shortcuts: [KeyShortcut] { ShortcutStore.shared.shortcuts(self) }
+
+    /// Vorgabe. Kürzel mit ⌘ stehen in der Menüleiste; einzelne Tasten wirken, wenn das Bild den Fokus hat.
+    public var defaultShortcuts: [KeyShortcut] {
         switch self {
         case .undo: [KeyShortcut("z", .command)]
         case .redo: [KeyShortcut("z", [.command, .shift])]
@@ -196,6 +277,39 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .toggleGallery: [KeyShortcut("g")]
         case .copyAdjustments: [KeyShortcut("c", [.command, .shift])]
         case .applyAdjustments: [KeyShortcut("v", [.command, .shift])]
+        case .newSession: [KeyShortcut("n", .command)]
+        case .openSession: [KeyShortcut("o", [.command, .option])]
+        case .manageSessions: [KeyShortcut("0", [.command, .shift])]
+        case .openFolder: [KeyShortcut("o", [.command, .shift])]
+        case .duplicateVariant: [KeyShortcut("d", .command)]
+        case .cullCard: [KeyShortcut("k", [.command, .shift])]
+        case .importPhotos: [KeyShortcut("i", [.command, .shift])]
+        case .moveToSelects: [KeyShortcut("j", .command)]
+        case .moveToTrash: [KeyShortcut(KeyShortcut.delete, .command)]
+        case .newAlbum: [KeyShortcut("n", [.command, .shift])]
+        case .newSmartAlbum: [KeyShortcut("n", [.command, .option])]
+        case .revealExport: [KeyShortcut("r", [.command, .shift])]
+        case .reloadLibrary: [KeyShortcut("r", .command)]
+        case .selectNone: [KeyShortcut("a", [.command, .shift])]
+        case .invertSelection: [KeyShortcut("a", [.command, .option])]
+        case .station1, .station2, .station3, .station4, .station5: [KeyShortcut("\(stationNumber!)", .command)]
+        case .toggleLeftDock: [KeyShortcut("l", [.command, .option])]
+        case .toggleRightDock: [KeyShortcut("r", [.command, .option])]
+        case .toggleFilmstrip: [KeyShortcut("b", [.command, .shift])]
+        case .showHelp: [KeyShortcut("?", .command)]
+        case .showShortcuts: [KeyShortcut("/", .command)]
+        case .exportNow: [KeyShortcut("e", .command)]
+        case .exportAs: [KeyShortcut("e", [.command, .shift])]
+        case .stars0, .stars1, .stars2, .stars3, .stars4, .stars5: [KeyShortcut("\(stars!)")]
+        case .reject: [KeyShortcut("x")]
+        case .labelRed: [KeyShortcut("6")]
+        case .labelYellow: [KeyShortcut("7")]
+        case .labelGreen: [KeyShortcut("8")]
+        case .labelBlue: [KeyShortcut("9")]
+        case .loupeZoom: [KeyShortcut("z")]
+        case .toggleInfo: [KeyShortcut("i")]
+        case .thumbsLarger: [KeyShortcut("+"), KeyShortcut("=")]
+        case .thumbsSmaller: [KeyShortcut("-"), KeyShortcut("−")]
         default: []
         }
     }
@@ -213,24 +327,45 @@ public enum CommandID: String, CaseIterable, Sendable {
     /// Status-Befehle in der Reihenfolge der Werkzeugleiste.
     public static let status: [CommandID] = [.statusDone, .statusInProgress, .statusRejected]
 
+    /// Sterne eines Bewertungsbefehls in Sichten.
+    public var stars: Int? { [CommandID.stars0, .stars1, .stars2, .stars3, .stars4, .stars5].firstIndex(of: self) }
+
+    /// Farbetikett eines Bewertungsbefehls in Sichten (Namen wie `Rating.labels`).
+    public var photoLabel: String? {
+        switch self {
+        case .labelRed: "Rot"
+        case .labelYellow: "Gelb"
+        case .labelGreen: "Grün"
+        case .labelBlue: "Blau"
+        default: nil
+        }
+    }
+
+    /// Platz im Menü „Station“ (1 = die erste des Ablaufs).
+    public var stationNumber: Int? { Self.stationCommands.firstIndex(of: self).map { $0 + 1 } }
+    public static let stationCommands: [CommandID] = [.station1, .station2, .station3, .station4, .station5]
+
     /// Erstes Kürzel (für Menü und Tooltip).
     public var shortcut: KeyShortcut? { shortcuts.first }
 
+    /// Kürzel als Text in Hinweisen, z. B. „⇧⌘V“; ohne Taste der Name des Befehls in Anführungszeichen.
+    public var keyText: String { shortcut?.display ?? tr("„\(title)“") }
+
+    /// Kürzel in Klammern zum Anhängen an einen Namen: „ (Q)“, ohne Taste leer.
+    public var hint: String { shortcut.map { " (\($0.display))" } ?? "" }
+
     /// Tooltip für Knöpfe: Name, dahinter das Kürzel, z. B. „In neue Gruppe (⌘G)“.
-    public var tooltip: String { shortcut.map { "\(title) (\($0.display))" } ?? title }
+    public var tooltip: String { title + hint }
 
     /// Befehle zu einer Taste (mehrere möglich: Q ist in Kombinieren „Aufnahme allein“, sonst „Reparieren“).
     public static func matching(_ key: String, _ modifiers: KeyShortcut.Modifiers) -> [CommandID] {
-        let k = KeyShortcut(key.lowercased(), modifiers)
-        return allCases.filter { $0.shortcuts.contains(k) }
+        matching(key, typed: key, modifiers)
     }
 
-    /// Dasselbe mit dem getippten Zeichen: Auf deutschen Tastaturen entstehen „[“, „]“ und „\\“ erst mit ⌥ (⌥5, ⌥6,
-    /// ⇧⌥7); die Taste allein wäre „5“, und die Pinselgröße bliebe stehen.
-    public static func matching(_ key: String, typed: String, _ modifiers: KeyShortcut.Modifiers) -> [CommandID] {
-        let direct = matching(key, modifiers)
-        guard direct.isEmpty, modifiers.contains(.option), ["[", "]", "\\"].contains(typed) else { return direct }
-        return matching(typed, modifiers.subtracting([.option, .shift]))
+    /// Dasselbe mit dem getippten Zeichen (`KeyShortcut.candidates`), auf Wunsch nur für eine Station.
+    public static func matching(_ key: String, base: String? = nil, typed: String, _ modifiers: KeyShortcut.Modifiers,
+                                in station: StationID? = nil) -> [CommandID] {
+        ShortcutStore.shared.matching(KeyShortcut.candidates(key: key, base: base ?? key, typed: typed, modifiers), in: station)
     }
 
     /// Befehle der Ebenenliste (Menü „Ebene“).
@@ -240,6 +375,86 @@ public enum CommandID: String, CaseIterable, Sendable {
         [.duplicateLayer, .duplicateLayerInverted, .deleteLayer],
         [.layerUp, .layerDown, .selectBackground],
     ]
+}
+
+// MARK: - Wo eine Taste wirkt
+
+extension CommandID {
+    /// Gruppen der Tastenübersicht. Jeder Befehl steht in genau einer.
+    public static var groups: [(title: String, commands: [CommandID])] {
+        [
+            (tr("Werkzeuge im Bild"), [.toolHand, .toolBrush, .toolErase, .swapColor, .brushSmaller, .brushLarger, .toolRepair,
+                                       .toolSelect, .toolLinear, .toolRadial, .toolPipette, .toolWhiteBalancePipette,
+                                       .toolCrop, .toolStraighten]),
+            (tr("Ansicht"), [.toggleBefore, .toggleSplit, .toggleMask, .toggleMaskBlackWhite, .toggleClipping, .toggleMaskOverlay,
+                             .toggleDifference, .toggleSource, .toggleAlign, .toggleGallery, .loupeZoom, .toggleInfo,
+                             .thumbsLarger, .thumbsSmaller, .toggleFilmstrip, .toggleLeftDock, .toggleRightDock]),
+            (tr("Bewerten"), [.stars1, .stars2, .stars3, .stars4, .stars5, .stars0, .reject,
+                              .labelRed, .labelYellow, .labelGreen, .labelBlue]),
+            (tr("Status beim Bearbeiten"), [.statusDone, .statusInProgress, .statusRejected]),
+            (tr("Ebenen"), layerMenu.flatMap { $0 } + [.newSkyLayer, .newNonSkyLayer, .newSubjectLayer, .newBackgroundLayer]),
+            (tr("Bearbeiten"), [.undo, .redo, .copyAdjustments, .applyAdjustments, .selectNone, .invertSelection]),
+            (tr("Stationen"), stationCommands),
+            (tr("Sessions und Dateien"), [.newSession, .openSession, .manageSessions, .openFolder, .duplicateVariant, .renameVariant,
+                                          .cullCard, .cullFolder, .importPhotos, .moveToSelects, .moveToTrash, .newAlbum,
+                                          .newSmartAlbum, .revealExport, .reloadLibrary, .exportNow, .exportAs]),
+            (tr("Hilfe"), [.showShortcuts, .showHelp]),
+        ]
+    }
+
+    /// Rückgängig und Wiederholen heißen in jedem Programm gleich.
+    public var isFixed: Bool { self == .undo || self == .redo }
+
+    /// Stationen, in denen der Befehl wirkt.
+    public var stations: Set<StationID> {
+        switch self {
+        case .toolBrush, .toolErase, .toolHand, .brushSmaller, .brushLarger, .swapColor, .toggleBefore,
+             .toggleMask, .toggleMaskBlackWhite: [.develop, .combine, .light]
+        case .toolLinear, .toolRadial, .toolPipette, .toolWhiteBalancePipette, .toolSelect, .toolRepair, .toolCrop, .toolStraighten,
+             .toggleSplit, .toggleClipping, .statusDone, .statusInProgress, .statusRejected,
+             .newEmptyLayer, .newFilledLayer, .newRepairLayer, .newGroup, .newSkyLayer, .newNonSkyLayer, .newSubjectLayer,
+             .newBackgroundLayer, .groupLayer, .ungroupLayer, .duplicateLayer, .duplicateLayerInverted, .deleteLayer,
+             .layerUp, .layerDown, .selectBackground, .toggleFilmstrip: [.develop, .light]
+        case .toggleMaskOverlay, .toggleDifference, .toggleSource, .toggleAlign: [.combine]
+        case .toggleGallery, .thumbsLarger, .thumbsSmaller: [.library, .develop, .light]
+        case .stars0, .stars1, .stars2, .stars3, .stars4, .stars5, .reject, .labelRed, .labelYellow, .labelGreen, .labelBlue,
+             .loupeZoom, .toggleInfo, .moveToSelects, .moveToTrash, .selectNone, .invertSelection: [.library]
+        case .exportNow, .exportAs: [.export]
+        // Sichten hat eigene Spalten (Taste I).
+        case .toggleLeftDock, .toggleRightDock: [.develop, .combine, .light, .export]
+        default: Set(StationID.allCases)
+        }
+    }
+
+    /// Befehl der Ebenen: im Menü und direkt im Bild auslösbar.
+    private var isLayerCommand: Bool {
+        Self.layerMenu.contains { $0.contains(self) }
+    }
+
+    /// Wirkt direkt im Bild bzw. in der Galerie, ohne Menüleiste.
+    private var actsInImage: Bool {
+        Self.imageCommands.contains(self)
+    }
+
+    private static let imageCommands: Set<CommandID> = [
+        .toolHand, .toolBrush, .toolErase, .toolLinear, .toolRadial, .toolPipette, .toolWhiteBalancePipette, .toolSelect, .toolRepair,
+        .toolCrop, .toolStraighten, .brushSmaller, .brushLarger, .swapColor, .toggleMask, .toggleMaskBlackWhite, .toggleBefore,
+        .toggleSplit, .toggleClipping, .toggleMaskOverlay, .toggleDifference, .toggleSource, .toggleAlign,
+        .statusDone, .statusInProgress, .statusRejected, .toggleGallery,
+        .newSkyLayer, .newNonSkyLayer, .newSubjectLayer, .newBackgroundLayer,
+        .stars0, .stars1, .stars2, .stars3, .stars4, .stars5, .reject, .labelRed, .labelYellow, .labelGreen, .labelBlue,
+        .loupeZoom, .toggleInfo, .thumbsLarger, .thumbsSmaller,
+    ]
+
+    /// Reiner Menübefehl: nur mit ⌘.
+    public var needsCommandKey: Bool { !actsInImage && !isLayerCommand }
+    /// Darf ⌘ enthalten (steht in der Menüleiste).
+    public var allowsCommandKey: Bool { !actsInImage }
+
+    /// Würden sich zwei Befehle diese Taste streitig machen? Mit ⌘ gilt sie überall, sonst nur in gemeinsamen Stationen.
+    public func clashes(with o: CommandID, on s: KeyShortcut) -> Bool {
+        self != o && (s.modifiers.contains(.command) || !stations.isDisjoint(with: o.stations))
+    }
 }
 
 // MARK: - Ausführen

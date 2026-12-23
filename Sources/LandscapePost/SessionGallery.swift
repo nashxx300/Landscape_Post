@@ -54,7 +54,7 @@ struct SessionGallery: View {
             Image(systemName: "photo").foregroundStyle(.secondary)
             Button("Zurück zum Bild", systemImage: "photo") { close() }
                 .controlSize(.small)
-                .tip(tr("Zurück zum Bild (G)"))
+                .tip(tr("Zurück zum Bild") + CommandID.toggleGallery.hint)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
     }
@@ -110,17 +110,18 @@ struct SessionGallery: View {
     private func key(_ press: KeyPress) -> KeyPress.Result {
         guard !press.modifiers.contains(.command) else { return .ignored }
         let plain = press.modifiers.isDisjoint(with: [.shift, .option, .control])
-        let c = press.characters.lowercased()
-        if (c == "g" && plain) || press.key == .return || press.key == .escape || press.key == .space {
-            close(); return .handled
-        }
-        if plain, ["+", "=", "-", "−"].contains(c) {
-            let f = c == "+" || c == "=" ? 1.25 : 0.8
-            lib.thumbSize = min(max(lib.thumbSize * f, LibraryModel.thumbSizes.lowerBound), LibraryModel.thumbSizes.upperBound)
+        if press.key == .return || press.key == .escape || press.key == .space { close(); return .handled }
+        // Die Galerie bleibt beim Wechsel der Station offen: überall dieselben Tasten, auch über Kombinieren.
+        for c in CommandID.matching(press, in: .light) {
+            switch c {
+            case .toggleGallery: close()
+            case .thumbsLarger: lib.scaleThumbs(1.25)
+            case .thumbsSmaller: lib.scaleThumbs(0.8)
+            default:
+                guard let label = c.statusLabel else { continue }
+                app.setEditLabel(label)
+            }
             return .handled
-        }
-        if plain, let s = CommandID.matching(c, []).first(where: { $0.statusLabel != nil }) {
-            app.setEditLabel(s.statusLabel!); return .handled
         }
         guard plain else { return .ignored }
         switch press.key {

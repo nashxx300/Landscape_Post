@@ -52,7 +52,7 @@ struct EditToolbar: View {
                 Image(systemName: model.display == .image ? "theatermasks" : "theatermasks.fill").font(.system(size: 12))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .tip(CommandID.toggleMask.tooltip + tr(" · schwarz-weiß (⌥M)"))
+            .tip(CommandID.toggleMask.tooltip + tr(" · schwarz-weiß\(CommandID.toggleMaskBlackWhite.hint)"))
         case .maskView:
             Picker(item.title, selection: Binding { model.display } set: { model.display = $0 }) {
                 ForEach(MaskDisplay.allCases) { Text(loc($0.rawValue)).tag($0) }
@@ -60,7 +60,7 @@ struct EditToolbar: View {
             .labelsHidden()
             .controlSize(.small)
             .fixedSize()
-            .tip(CommandID.toggleMask.tooltip + tr(" · schwarz-weiß (⌥M)"))
+            .tip(CommandID.toggleMask.tooltip + tr(" · schwarz-weiß\(CommandID.toggleMaskBlackWhite.hint)"))
         case .clipping:
             IconToggle(item.icon, CommandID.toggleClipping.tooltip, isOn: Binding { model.clipping } set: { model.clipping = $0 })
         case .before:
@@ -273,7 +273,7 @@ private struct ColumnToggle: View {
     var body: some View {
         if ToolLayout.shared.station(station)[side] != nil {
             let toggle = IconToggle(side == .left ? "sidebar.left" : "sidebar.right",
-                                    side == .left ? tr("Linke Spalte (⌥⌘L)") : tr("Rechte Spalte (⌥⌘R)"), isOn: Binding {
+                                    side == .left ? tr("Linke Spalte\(CommandID.toggleLeftDock.hint)") : tr("Rechte Spalte\(CommandID.toggleRightDock.hint)"), isOn: Binding {
                 !DockVisibility.shared.isHidden(station, side)
             } set: { _ in DockVisibility.shared.toggle(station, side) })
             if side == .left { toggle; StationBar<EmptyView>.separator } else { StationBar<EmptyView>.separator; toggle }

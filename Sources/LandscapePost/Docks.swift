@@ -650,8 +650,8 @@ struct ViewMenuItems: View {
     let arrange: () -> Void
     private var layout: ToolLayout { .shared }
 
-    private func key(_ k: KeyEquivalent, _ m: EventModifiers) -> KeyboardShortcut? {
-        inMenuBar ? KeyboardShortcut(k, modifiers: m) : nil
+    private func key(_ c: CommandID) -> KeyboardShortcut? {
+        inMenuBar ? c.shortcuts.first { $0.modifiers.contains(.command) }?.swiftUI : nil
     }
 
     var body: some View {
@@ -665,16 +665,16 @@ struct ViewMenuItems: View {
                 Toggle(d == .left ? "Linke Spalte" : "Rechte Spalte", isOn: Binding {
                     has && !(station.map { DockVisibility.shared.isHidden($0, d) } ?? true)
                 } set: { _ in if let station { DockVisibility.shared.toggle(station, d) } })
-                .keyboardShortcut(key(d == .left ? "l" : "r", [.command, .option]))
+                .keyboardShortcut(key(d == .left ? .toggleLeftDock : .toggleRightDock))
                 .disabled(!has)
             }
             Toggle("Histogramm", isOn: Binding { ViewElements.shared.histogram } set: { ViewElements.shared.histogram = $0 })
                 .disabled(!photo)
             Toggle("Filmstreifen (Session-Bilder)", isOn: Binding { SessionStripSettings.shared.visible }
                    set: { SessionStripSettings.shared.visible = $0 })
-                .keyboardShortcut(key("b", [.command, .shift]))
-            // Taste G wirkt im Bild; hier ohne Kürzel, sonst fehlte das G beim Tippen.
-            Toggle("Galerie (G)", isOn: Binding { SessionStripSettings.shared.gallery }
+                .keyboardShortcut(key(.toggleFilmstrip))
+            // Die Taste (G) wirkt im Bild; hier nur als Text, sonst fehlte das G beim Tippen.
+            Toggle(CommandID.toggleGallery.tooltip, isOn: Binding { SessionStripSettings.shared.gallery }
                    set: { SessionStripSettings.shared.gallery = $0 })
                 .disabled(!photo)
         }

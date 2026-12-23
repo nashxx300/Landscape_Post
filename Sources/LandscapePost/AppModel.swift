@@ -74,6 +74,7 @@ final class LibraryModel {
         didSet { UserDefaults.standard.set(thumbSize, forKey: "gallery.thumbSize") }
     }
     static let thumbSizes = 90.0...640.0
+    func scaleThumbs(_ f: Double) { thumbSize = min(max(thumbSize * f, Self.thumbSizes.lowerBound), Self.thumbSizes.upperBound) }
     var isScanning = false
     var status = ""
 
@@ -840,13 +841,11 @@ enum SessionSheet: Identifiable {
     case chooseSession(Series)
     case renameVariant(URL)
     case bulkEdit([PhotoInfo])
-    case shortcuts
     var id: String {
         switch self {
         case .chooseSession: "chooseSession"
         case .renameVariant(let u): "renameVariant\(u.path)"
         case .bulkEdit(let ps): "bulkEdit\(ps.count)"
-        case .shortcuts: "shortcuts"
 
         case .newSession: "new"
         case .importImages: "import"

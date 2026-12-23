@@ -1,4 +1,5 @@
 import LandscapeCore
+import LandscapeEditor
 import SwiftUI
 
 /// Filter der Galerie: Sterne und Farben ankreuzen (leer = alle),
@@ -119,7 +120,7 @@ struct GalleryBar: View {
                     Label("Einzelbild", systemImage: "photo")
                 }
                 .disabled(lib.focused == nil && lib.photos.isEmpty)
-                .tip(tr("Einzelbild-Ansicht / Video-Player (Leertaste oder G)"))
+                .tip(tr("Einzelbild-Ansicht / Video-Player (Leertaste oder \(CommandID.toggleGallery.keyText))"))
             }
             Image(systemName: "photo").imageScale(.small).foregroundStyle(.secondary)
             Slider(value: $lib.thumbSize, in: LibraryModel.thumbSizes)

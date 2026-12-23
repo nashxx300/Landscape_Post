@@ -10,7 +10,7 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
 
 ![Landscape Post – Kombinieren einer Fokusreihe](docs/screenshots/3-kombinieren.jpg)
 
-> **Status: Alpha (Version 0.5.2).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
+> **Status: Alpha (Version 0.5.6).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
 > breit getestet. Bitte mit Kopien der Bilder arbeiten oder ein Backup haben. Die Oberfläche gibt es
 > auf Deutsch und Englisch.
 
@@ -34,7 +34,7 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
 - **Alles bleibt änderbar:** Jede Variante speichert Entwicklung, Ebenen und Masken. Ändert man am Ende die
   Belichtung einer einzelnen Aufnahme, rechnet sich das fertige Bild neu. Autosave und Rückgängig für alles.
 - **Oberfläche nach Maß:** Werkzeuge verschieben, eigene Reiter anlegen, Werkzeugleiste und Filmstreifen anders anordnen,
-  Arbeitsbereiche sichern.
+  Arbeitsbereiche sichern. Die Tastenbelegung lässt sich anpassen.
 - **Deutsch und Englisch:** folgt der Sprache des Mac oder wird unter *Einstellungen* (⌘,) gewählt.
 - **Export** als TIFF 16 Bit, JPEG, HEIC oder PNG 16 Bit, mit Ausgabeschärfung für Bildschirm oder Druck.
 
@@ -198,7 +198,7 @@ KI-Modelle werden nicht mitgeliefert, sondern beim ersten Benutzen geladen:
 **From RAW to the finished landscape photo in one Mac app.** Combine focus stacks, exposure series, panoramas, waves
 and long exposures, then finish the picture with layers and masks.
 
-> **Status: alpha (version 0.5.2).** The app is in daily use and under active development, but it has not been widely
+> **Status: alpha (version 0.5.6).** The app is in daily use and under active development, but it has not been widely
 > tested. Please work with copies of your photos or keep a backup.
 
 ![Landscape Post – combining a focus stack](docs/screenshots/en/3-combine.jpg)
@@ -217,7 +217,8 @@ and long exposures, then finish the picture with layers and masks.
   curves, color balance, dodge & burn, glow, vignette, repair.
 - **Looks** for landscape and wildlife with one click; you can save your own.
 - **Everything stays editable:** each variant stores its development settings, layers and masks.
-- **Customizable interface:** move tools, create your own tabs, rearrange the toolbar and filmstrip, save workspaces.
+- **Customizable interface:** move tools, create your own tabs, rearrange the toolbar and filmstrip, save workspaces,
+  change the keyboard shortcuts.
 - **Export** as 16-bit TIFF, JPEG, HEIC or 16-bit PNG, with output sharpening for screen or print.
 
 ### Screenshots

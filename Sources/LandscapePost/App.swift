@@ -56,7 +56,6 @@ struct LandscapePostApp: App {
         }
         .defaultSize(width: 720, height: 520)
         .restorationBehavior(.disabled)
-        .keyboardShortcut("0", modifiers: [.command, .shift])
 
         // Bedienungsanleitung (Menü Hilfe).
         Window("Landscape Post – Hilfe", id: HelpModel.windowID) {
@@ -81,11 +80,11 @@ struct AppCommands: Commands {
             Button("Neue Session …") {
                 if let app { app.sheet = .newSession } else { ws.showManager(newSession: true) }
             }
-            .keyboardShortcut("n")
+            .shortcut(.newSession)
             Button("Session öffnen …") {
                 if let app { app.openSessionPanel() } else if let u = AppModel.chooseSession() { ws.openSession(u) }
             }
-            .keyboardShortcut("o", modifiers: [.command, .option])
+            .shortcut(.openSession)
             Menu("Zuletzt geöffnete Sessions") {
                 ForEach(ws.recentSessions, id: \.self) { u in
                     Button(u.lastPathComponent) {
@@ -95,9 +94,10 @@ struct AppCommands: Commands {
             }
             .disabled(ws.recentSessions.isEmpty)
             Button("Sessions verwalten …") { openWindow(id: Workspace.managerID) }
+                .shortcut(.manageSessions)
             Divider()
             Button("Ordner öffnen …") { openFolder() }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .shortcut(.openFolder)
             Divider()
             Button(app?.session != nil ? "Session schließen" : "Fenster schließen") {
                 if let app { app.requestClose() } else { NSApp.keyWindow?.performClose(nil) }
@@ -107,9 +107,10 @@ struct AppCommands: Commands {
         // Kein Sichern: Varianten werden automatisch gespeichert.
         CommandGroup(replacing: .saveItem) {
             Button("Variante duplizieren") { if let app, let u = app.projectURL { app.duplicateVariant(u) } }
-                .keyboardShortcut("d")
+                .shortcut(.duplicateVariant)
                 .disabled(app?.projectURL == nil)
             Button("Variante umbenennen …") { if let app, let u = app.projectURL { app.sheet = .renameVariant(u) } }
+                .shortcut(.renameVariant)
                 .disabled(app?.projectURL == nil)
         }
         CommandGroup(replacing: .undoRedo) {
@@ -137,10 +138,10 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("a")
             Button("Auswahl aufheben") { browsing?.deselectAll() }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .shortcut(.selectNone)
                 .disabled(browsing == nil)
             Button("Auswahl umkehren") { browsing?.invertSelection() }
-                .keyboardShortcut("a", modifiers: [.command, .option])
+                .shortcut(.invertSelection)
                 .disabled(browsing == nil)
             Menu("Auswählen nach Bewertung") {
                 ForEach([5, 4, 3, 2, 1, 0, -1], id: \.self) { n in
@@ -170,11 +171,12 @@ struct AppCommands: Commands {
             let culling = lib?.card != nil
             let selected = culling ? lib?.selection.count ?? 0 : 0
             Button("Karte sichten …") { openCard() }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .shortcut(.cullCard)
             Button("Ordner sichten …") { cullFolder() }
+                .shortcut(.cullFolder)
             Divider()
             Button("Importieren …") { startImport(selection: false) }
-                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .shortcut(.importPhotos)
                 .disabled(app == nil)
             Button(selected > 1 ? "Die \(selected) ausgewählten importieren …" : "Ausgewählte importieren …") {
                 startImport(selection: true)
@@ -212,12 +214,12 @@ struct AppCommands: Commands {
             let has = !(app?.library.targets.isEmpty ?? true) && app?.station == .library
             let trash = app?.isShowingTrash ?? false
             Button("Nach Auswahl verschieben") { app?.moveToSelects() }
-                .keyboardShortcut("j")
+                .shortcut(.moveToSelects)
                 .disabled(!inSession || !has || trash)
             Button(culling ? "Von Karte löschen …" : "In den Session-Papierkorb") {
                 if culling { app?.confirmDeleteFromCard() } else { app?.moveToTrash() }
             }
-            .keyboardShortcut(.delete)
+            .shortcut(.moveToTrash)
             .disabled((!inSession && !culling) || !has || (inSession && trash))
             Button("Aus Papierkorb wiederherstellen") { app?.restoreFromTrash() }
                 .disabled(!inSession || !has || !trash)
@@ -227,10 +229,10 @@ struct AppCommands: Commands {
             .disabled(!inSession)
             Divider()
             Button("Neues Album …") { app?.sheet = .newAlbum }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .shortcut(.newAlbum)
                 .disabled(!inSession)
             Button("Neues intelligentes Album …") { app?.sheet = .newSmartAlbum(nil) }
-                .keyboardShortcut("n", modifiers: [.command, .option])
+                .shortcut(.newSmartAlbum)
                 .disabled(!inSession)
             Button("Ordner zu Favoriten hinzufügen …") { app?.addFavoritePanel() }
                 .disabled(!inSession)
@@ -242,10 +244,10 @@ struct AppCommands: Commands {
             Button("Session im Finder zeigen") { if let app, let s = app.session { app.revealInFinder([s.manifestURL]) } }
                 .disabled(!inSession)
             Button("Export im Finder zeigen") { app?.revealExport() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .shortcut(.revealExport)
                 .disabled(!inSession)
             Button("Neu laden") { app?.reloadLibrary() }
-                .keyboardShortcut("r")
+                .shortcut(.reloadLibrary)
                 .disabled(app == nil)
         }
         // Menü View: Elemente ein- und ausschalten, Reiter und Werkzeuge, Arbeitsbereich.
@@ -257,7 +259,7 @@ struct AppCommands: Commands {
             let list = app?.stations ?? Station.allCases
             ForEach(Array(list.enumerated()), id: \.element) { i, s in
                 Button(app?.title(s) ?? s.name) { app?.station = s }
-                    .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
+                    .shortcut(CommandID.stationCommands[i])
                     .disabled(app == nil)
             }
             Divider()
@@ -268,15 +270,17 @@ struct AppCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Landscape Post-Hilfe") { openHelp(nil) }
-                .keyboardShortcut("?", modifiers: .command)
+                .shortcut(.showHelp)
             Button("Hilfe zu „\(app.map { $0.title($0.station) } ?? tr("Sichten"))“") { openHelp(app.map { HelpModel.anchor(for: $0.station) }) }
                 .disabled(app == nil)
             Button("Montage: Bildelement einsetzen") { openHelp(tr("montage-ein-bildelement-einsetzen")) }
-            Button("Alle Tastenkürzel (Anleitung)") { openHelp(tr("10-alle-tastenkürzel")) }
-            Divider()
-            Button("Tastenkürzel anzeigen") { app?.sheet = .shortcuts }
-                .keyboardShortcut("/", modifiers: .command)
-                .disabled(app == nil)
+            // Schwebendes Fenster mit der geltenden Belegung; dort lässt sie sich auch ändern.
+            Section("Tastenbelegung") {
+                Button(ShortcutPanel.shared.isVisible ? "Tastenbelegung ausblenden" : "Tastenbelegung anzeigen") { ShortcutPanel.shared.toggle() }
+                    .shortcut(.showShortcuts)
+                Button("Tasten anpassen …") { ShortcutPanel.shared.show(editing: true) }
+                Button("Alle Tastenkürzel (Anleitung)") { openHelp(tr("10-alle-tastenkürzel")) }
+            }
             if let link = Self.donationLink {
                 Divider()
                 Button("Kaffee spendieren …") { NSWorkspace.shared.open(link) }
@@ -462,8 +466,8 @@ struct RootView: View {
         .sheet(item: $app.sheet) { SessionSheetView(app: app, sheet: $0) }
     }
 
-    static func snapshot(to url: URL) {
-        guard let w = NSApp.windows.first(where: { $0.isVisible }), let v = w.contentView?.superview ?? w.contentView,
+    static func snapshot(_ window: NSWindow? = nil, to url: URL) {
+        guard let w = window ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }), let v = w.contentView?.superview ?? w.contentView,
               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         // Metal-Ansichten erscheinen nicht im Cache: ihren Inhalt separat einzeichnen.
@@ -647,7 +651,14 @@ extension AppModel {
         CombineModel.launchPoints = a.contains("--points")
         // `--crop` schaltet das Zuschnitt-Werkzeug ein (UI-Tests).
         if a.contains("--crop") { app.cropUI.activate(app, straighten: false) }
-        // `--key "m,m"` drückt Tasten, ab 5 s je eine pro Sekunde; mit `--no-focus 1` liegt der Fokus nicht im Bild (UI-Tests).
+        // `--shortcuts [edit]` öffnet die Tastenbelegung, `--record BEFEHL` wartet dort auf eine Taste (UI-Tests).
+        if let i = a.firstIndex(of: "--shortcuts") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                ShortcutPanel.shared.show(editing: i + 1 < a.count && a[i + 1] == "edit")
+                if let r = a.firstIndex(of: "--record"), r + 1 < a.count, let c = CommandID(rawValue: a[r + 1]) { ShortcutPanel.shared.record(c) }
+            }
+        }
+        // `--key "m,m"` drückt Tasten (auch „⇧⌘k“), ab 5 s je eine pro Sekunde; mit `--no-focus 1` liegt der Fokus nicht im Bild (UI-Tests).
         // „regler“ statt einer Taste stellt die Belichtung um, als würde ihr Regler bedient.
         if let i = a.firstIndex(of: "--key"), i + 1 < a.count {
             for (k, key) in a[i + 1].split(separator: ",").map(String.init).enumerated() {
@@ -658,10 +669,12 @@ extension AppModel {
                         ed.set(.exposure, 1.5, on: ed.paramTarget)
                         return
                     }
-                    guard let w = NSApp.windows.first(where: { $0.isVisible }),
-                          let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                   windowNumber: w.windowNumber, context: nil, characters: key,
-                                                   charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0) else { return }
+                    let s = KeyShortcut(stored: key), char = s?.key ?? key
+                    guard let w = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }),
+                          let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: s?.modifiers.flags ?? [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: w.windowNumber, context: nil, characters: char,
+                                                   charactersIgnoringModifiers: char, isARepeat: false, keyCode: key == "↩" ? 36 : 0) else { return }
                     if a.contains("--no-focus") { w.makeFirstResponder(nil) }
                     NSApp.postEvent(e, atStart: false)
                 }
@@ -701,7 +714,13 @@ extension AppModel {
         if let i = a.firstIndex(of: "--snapshot"), i + 1 < a.count {
             let path = a[i + 1]
             let delay = a.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < a.count ? Double(a[$0 + 1]) : nil } ?? 6
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { RootView.snapshot(to: URL(fileURLWithPath: path)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                RootView.snapshot(to: URL(fileURLWithPath: path))
+                // Schwebendes Fenster (Tastenbelegung) daneben als eigenes Bild.
+                if let p = NSApp.windows.first(where: { $0.isVisible && $0 is NSPanel }) {
+                    RootView.snapshot(p, to: URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension("panel.png"))
+                }
+            }
         }
     }
 }

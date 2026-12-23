@@ -687,13 +687,13 @@ struct ExportStationView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(disabled)
-                .keyboardShortcut("e")
+                .shortcut(.exportNow)
                 .tip(app.session != nil ? tr("In den Ausgabe-Ordner exportieren") : tr("Exportieren …"))
                 if app.session != nil {
                     Button { model.export(app) } label: { Image(systemName: "square.and.arrow.down") }
                         .controlSize(.large)
                         .disabled(disabled)
-                        .keyboardShortcut("e", modifiers: [.command, .shift])
+                        .shortcut(.exportAs)
                         .tip(tr("Exportieren unter … (\(model.recipe.name))"))
                 }
             }

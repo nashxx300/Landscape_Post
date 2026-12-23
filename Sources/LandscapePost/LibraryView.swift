@@ -388,9 +388,6 @@ struct LibraryView: View {
     }
 
     private func handleKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
-        let c = press.characters.lowercased()
-        // Feststelltaste, Ziffernblock und fn zählen nicht als Modifier.
-        let plain = press.modifiers.isDisjoint(with: [.command, .option, .control])
         let order = flatOrder
         func move(_ step: Int, extend: Bool = false) {
             guard !order.isEmpty else { return }
@@ -423,18 +420,26 @@ struct LibraryView: View {
                 move(1)
             }
         }
-        if let n = Int(c), (0...5).contains(n), plain { rate(n); return .handled }
-        if c == "x", plain { rate(-1); return .handled }
-        if let n = Int(c), (6...9).contains(n), plain {
-            if lib.card == nil { lib.setLabel(Rating.labels[n - 6]) }
+        for c in CommandID.matching(press, in: .library) {
+            switch c {
+            case .reject: rate(-1)
+            case .labelRed, .labelYellow, .labelGreen, .labelBlue: if lib.card == nil { lib.setLabel(c.photoLabel!) }
+            // Seitenleiste links im Einzelbild oder Raster ein- und ausklappen.
+            case .toggleInfo: if loupe { infoPanel.toggle() } else { showLeftSidebar.toggle() }
+            case .loupeZoom where loupe: zoom.toggle(); zoomAnchor = .center
+            // Galerie; nochmal dieselbe Taste zurück zum Einzelbild.
+            case .toggleGallery:
+                if loupe { loupe = false; zoom = false } else if lib.focused != nil { loupe = true }
+                if let f = lib.focused { DispatchQueue.main.async { proxy.scrollTo(f, anchor: .center) } }
+            case .thumbsLarger where !loupe, .thumbsSmaller where !loupe:
+                lib.scaleThumbs(c == .thumbsLarger ? 1.25 : 0.8)
+                if let f = lib.focused { DispatchQueue.main.async { proxy.scrollTo(f, anchor: .center) } }
+            default:
+                guard let n = c.stars else { continue }
+                rate(n)
+            }
             return .handled
         }
-        // I: Seitenleiste links im Einzelbild oder Raster ein- und ausklappen.
-        if c == "i", plain {
-            if loupe { infoPanel.toggle() } else { showLeftSidebar.toggle() }
-            return .handled
-        }
-        if c == "z", plain, loupe { zoom.toggle(); zoomAnchor = .center; return .handled }
         // ⌫ (Rücktaste): auf der Karte / im Quellordner mit Sicherheitsabfrage löschen, in der Session in den Papierkorb.
         if press.key == .delete || press.key == .deleteForward {
             if lib.card != nil || app.session == nil {
@@ -444,19 +449,6 @@ struct LibraryView: View {
                 app.moveToTrash()
                 return .handled
             }
-        }
-        // G: Galerie; nochmal G zurück zum Einzelbild.
-        if c == "g", plain {
-            if loupe { loupe = false; zoom = false } else if lib.focused != nil { loupe = true }
-            if let f = lib.focused { DispatchQueue.main.async { proxy.scrollTo(f, anchor: .center) } }
-            return .handled
-        }
-        // + / −: Vorschauen in der Galerie größer oder kleiner.
-        if plain, !loupe, ["+", "=", "-", "−"].contains(c) {
-            let f = c == "+" || c == "=" ? 1.25 : 0.8
-            lib.thumbSize = min(max(lib.thumbSize * f, LibraryModel.thumbSizes.lowerBound), LibraryModel.thumbSizes.upperBound)
-            if let f = lib.focused { DispatchQueue.main.async { proxy.scrollTo(f, anchor: .center) } }
-            return .handled
         }
         if press.key == .space || press.key == .return {
             loupe.toggle(); zoom = false; return .handled
@@ -478,6 +470,24 @@ struct LibraryView: View {
     }
 
     // MARK: Inspektor
+
+    /// Die wichtigsten Tasten in Kürze (geltende Belegung); Befehle ohne Taste fehlen.
+    private var keyHint: String {
+        func part(_ label: String, _ commands: [CommandID]) -> String? {
+            let keys = commands.compactMap { $0.shortcut?.display }
+            guard let first = keys.first, let last = keys.last else { return nil }
+            // Fortlaufende Ziffern als Bereich: „1–5“.
+            let row = keys.count > 2 && zip(keys, keys.dropFirst()).allSatisfy { a, b in Int(a).map { $0 + 1 == Int(b) } ?? false }
+            return (row ? "\(first)–\(last)" : keys.joined(separator: " ")) + " " + label
+        }
+        return tr("Tasten: ") + [
+            part(tr("Sterne"), [.stars1, .stars2, .stars3, .stars4, .stars5]), "← → " + tr("blättern"),
+            part(tr("keine"), [.stars0]), part(tr("ablehnen"), [.reject]),
+            lib.card == nil ? part(tr("Farbe"), [.labelRed, .labelYellow, .labelGreen, .labelBlue]) : nil,
+            part(tr("Galerie/Einzelbild"), [.toggleGallery]), part(tr("Infoleiste"), [.toggleInfo]),
+            part(tr("Größe"), [.thumbsLarger, .thumbsSmaller]), part("100 %", [.loupeZoom]), "⌘A " + tr("alle"),
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// Bewertung und EXIF des fokussierten Bildes; rechts in der Galerie, links im Einzelbild (dort ohne Vorschau).
     private func inspectorContent(preview: Bool) -> some View {
@@ -549,9 +559,7 @@ struct LibraryView: View {
             Toggle("Nach Bewertung weiter", isOn: Bindable(lib).autoAdvance)
                 .tip(SettingHelp.tooltip(tr("Nach Bewertung weiter")))
                 .font(.caption)
-            Text(lib.card != nil
-                 ? "Tasten: 1–5 Sterne (weiter) · ← → blättern · 0 keine · X ablehnen · G Galerie/Einzelbild · I Infoleiste · + − Größe · Z 100 % · ⌘A alle"
-                 : "Tasten: 1–5 Sterne · ← → blättern · 0 keine · X ablehnen · 6–9 Farbe · G Galerie/Einzelbild · I Infoleiste · + − Größe · Z 100 % · ⌘A alle")
+            Text(keyHint)
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(12)

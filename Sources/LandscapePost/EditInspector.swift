@@ -145,7 +145,7 @@ struct LayersPanel: View {
 
     var body: some View {
         Panel(tr("Ebenen & Masken"), icon: "square.3.layers.3d", id: "tool.layers",
-              help: tr("Die Regler darunter wirken auf die gewählte Ebene. Auf dem Hintergrund malen (B), Verlauf (L) oder Radial (T) ziehen legt eine neue Ebene an. E radiert, M zeigt die Maske. In Entwickeln gehören die Ebenen zur gewählten Aufnahme und wirken vor dem Kombinieren, in Licht & Farbe auf das fertige Composite."),
+              help: tr("Die Regler darunter wirken auf die gewählte Ebene. Auf dem Hintergrund malen\(CommandID.toolBrush.hint), Verlauf\(CommandID.toolLinear.hint) oder Radial\(CommandID.toolRadial.hint) ziehen legt eine neue Ebene an. \(CommandID.toolErase.keyText) radiert, \(CommandID.toggleMask.keyText) zeigt die Maske. In Entwickeln gehören die Ebenen zur gewählten Aufnahme und wirken vor dem Kombinieren, in Licht & Farbe auf das fertige Composite."),
               accessory: {
             HStack(spacing: 2) {
                 IconToggle("theatermasks", CommandID.toggleMask.tooltip, isOn: Binding { model.display != .image }
@@ -545,7 +545,7 @@ struct SpecialLayerPanel: View {
         switch a.kind {
         case .dodgeBurn:
             Panel(tr("Dodge & Burn"), icon: "paintbrush", id: "tool.special.dodge",
-                  help: tr("Ineinanderkopieren, weicher Pinsel mit 8–11 %, mehrfach überstreichen. Weiß/Warmweiß hellt auf, Schwarz dunkelt ab (X tauscht). Nur dort, wo Licht ist, und entlang der Führungslinien.")) {
+                  help: tr("Ineinanderkopieren, weicher Pinsel mit 8–11 %, mehrfach überstreichen. Weiß/Warmweiß hellt auf, Schwarz dunkelt ab (\(CommandID.swapColor.keyText) tauscht). Nur dort, wo Licht ist, und entlang der Führungslinien.")) {
                 HStack(spacing: 6) {
                     IconPicker(selection: $model.tone, items: [(.white, "sun.max", tr("Aufhellen")),
                                                               (.warm, "sun.max.fill", tr("Warm aufhellen")),
@@ -559,7 +559,7 @@ struct SpecialLayerPanel: View {
             }
         case .glow:
             Panel(tr("Glow"), icon: "sun.max", id: "tool.special.glow",
-                  help: tr("Radial (T): Mitte setzen und ziehen = Größe. Ersetzt die klassischen vier „Weiches Licht“-Ebenen mit wachsendem Pinsel."),
+                  help: tr("Radial\(CommandID.toolRadial.hint): Mitte setzen und ziehen = Größe. Ersetzt die klassischen vier „Weiches Licht“-Ebenen mit wachsendem Pinsel."),
                   accessory: {
                 IconButton("scope", tr("Auf hellsten Punkt setzen")) {
                     guard let base = model.output else { return }
@@ -581,16 +581,16 @@ struct SpecialLayerPanel: View {
         case .vignette, .skyGradient, .depthMask:
             Panel(a.kind.title, icon: a.kind.symbol, id: "tool.special.fill",
                   help: a.kind == .vignette
-                    ? tr("Radialer Verlauf auf „Weiches Licht“. Radial (T): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche.")
-                    : a.kind == .skyGradient ? tr("Verlauf auf „Weiches Licht“ von oben. Verlauf (L): Linie ziehen.")
-                    : tr("Hellt die dunklen Felsen auf, ohne Himmel und Wasser zu verändern. Unter „Verfeinern …“ Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht (M) nur die Felsen weiß sind.")) {
+                    ? tr("Radialer Verlauf auf „Weiches Licht“. Radial\(CommandID.toolRadial.hint): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche.")
+                    : a.kind == .skyGradient ? tr("Verlauf auf „Weiches Licht“ von oben. Verlauf\(CommandID.toolLinear.hint): Linie ziehen.")
+                    : tr("Hellt die dunklen Felsen auf, ohne Himmel und Wasser zu verändern. Unter „Verfeinern …“ Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht\(CommandID.toggleMask.hint) nur die Felsen weiß sind.")) {
                 IconRow("paintpalette", tr("Farbe")) {
                     ColorPicker("", selection: linearColor(\.fillColor), supportsOpacity: false).labelsHidden()
                 }
             }
         case .stars:
             Panel(tr("Sterne entrauschen"), icon: "sparkles", id: "tool.special.stars",
-                  help: tr("Klassisch: Himmel weichzeichnen, bis kein Rauschen mehr zu sehen ist, ≈ 2,5 % monochromes Rauschen dazu, dann nur die Sterne per „Aufhellen“ zurück. Die Maske steht auf „Himmel“; Ränder an Felsen mit dem Radierer (E) nacharbeiten.")) {
+                  help: tr("Klassisch: Himmel weichzeichnen, bis kein Rauschen mehr zu sehen ist, ≈ 2,5 % monochromes Rauschen dazu, dann nur die Sterne per „Aufhellen“ zurück. Die Maske steht auf „Himmel“; Ränder an Felsen mit dem Radierer\(CommandID.toolErase.hint) nacharbeiten.")) {
                 layer.slider(tr("Weichzeichnen"), \.stars.blur, 5...150, format: "%.0f px")
                 layer.slider(tr("Rauschen"), \.stars.noise, 0...8, format: "%.1f %%")
                 layer.slider(tr("Sterne ab"), \.stars.threshold, 1...30, format: "%.0f")
