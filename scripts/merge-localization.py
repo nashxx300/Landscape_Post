@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
-"""Fügt die Übersetzungen von Photo_sort (Importfenster) zu denen im App-Bündel hinzu; bei gleichen Texten gilt die eigene.
+"""Fügt die Übersetzungen von Photo_sort (Sichten und Importfenster) zu denen im App-Bündel hinzu; bei gleichen Texten gilt die eigene.
 Aufruf in make-app.sh: scripts/merge-localization.py "<App>/Contents/Resources" """
-import glob, os, plistlib, subprocess, sys
+import glob, os, plistlib, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHARED = next((p for p in (ROOT + "/Packages/Photo_sort", ROOT + "/.build/checkouts/Photo_sort") if os.path.isdir(p)), None)
+
+
+def shared():
+    """Photo_sort: ein in Package.swift eingetragener lokaler Ordner gilt vor dem geholten Stand."""
+    local = re.findall(r'\.package\(path:\s*"([^"]*Photo_sort)"', re.sub(r"(?m)^\s*//.*$", "", open(ROOT + "/Package.swift").read()))
+    candidates = [os.path.normpath(os.path.join(ROOT, p)) for p in local]
+    candidates.append(ROOT + "/.build/checkouts/Photo_sort")
+    return next((p for p in candidates if os.path.isdir(p)), None)
+
+
+SHARED = shared()
 
 
 def table(path):

@@ -145,7 +145,7 @@ extension Session {
     /// Session-Ordner zu einer `.lpsession`-Datei oder einem Ordner.
     static func rootURL(for url: URL) -> URL {
         let ext = url.pathExtension.lowercased()
-        return (ext == fileExtension || ext == ForeignSession.databaseExtension ? url.deletingLastPathComponent() : url).standardizedFileURL
+        return (ext == fileExtension || ext == CaptureOne.databaseExtension ? url.deletingLastPathComponent() : url).standardizedFileURL
     }
 }
 

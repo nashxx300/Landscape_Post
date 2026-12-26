@@ -1,0 +1,15 @@
+{
+  "originHash" : "1bd1bd4ea8e328ba6a6f7c316080a084b0b562822da572b6c9759edf6fc58819",
+  "pins" : [
+    {
+      "identity" : "photo_sort",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nashxx300/Photo_sort.git",
+      "state" : {
+        "revision" : "36711432a17ee847e06c5ac4bd7dafc84c997027",
+        "version" : "1.6.5"
+      }
+    }
+  ],
+  "version" : 3
+}

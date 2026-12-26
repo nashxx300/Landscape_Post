@@ -21,6 +21,12 @@ public final class Document {
     }
     /// Paket der Variante.
     public private(set) var url: URL?
+    /// Entwurf: geöffnet, aber noch nicht auf der Platte. Erst die erste Änderung legt das Paket unter `url` an.
+    public private(set) var isDraft = false
+    /// Läuft, nachdem aus einem Entwurf ein gespeichertes Paket geworden ist (`url` kann sich dabei geändert haben).
+    @ObservationIgnored public var didMaterialize: (URL) -> Void = { _ in }
+    /// Stand beim Öffnen des Entwurfs; gleicht das Projekt ihm, gibt es nichts zu speichern.
+    @ObservationIgnored private var draftOriginal: Project?
 
     /// Ebenen, Masken und Pinsel in Kombinieren. Hält die Masken, die mit dem Projekt gesichert werden.
     public private(set) var engine = CompositeEngine()
@@ -55,6 +61,7 @@ public final class Document {
         guard project != nil else { return }
         suspendAutosave = true
         change(&project!)
+        if draftOriginal != nil { change(&draftOriginal!) }
         suspendAutosave = false
     }
 
@@ -71,6 +78,8 @@ public final class Document {
         light.load(p.allAdjustments, from: u)
         project = p
         url = u
+        isDraft = false
+        draftOriginal = nil
         suspendAutosave = false
         projectDirty = needsSave
         masksDirty = false
@@ -79,15 +88,23 @@ public final class Document {
         if needsSave { scheduleSave() }
     }
 
-    /// Neue Variante, die schon unter `u` gespeichert ist (ohne Masken).
-    public func create(_ p: Project, at u: URL) {
+    /// Neue Variante (ohne Masken), die schon unter `u` gespeichert ist. `draft`: Es gibt das Paket noch nicht,
+    /// es entsteht erst mit der ersten Änderung bzw. durch `persist()`.
+    public func create(_ p: Project, at u: URL, draft: Bool = false) {
         stashHistory()
         suspendAutosave = true
         engine = CompositeEngine(workSide: MemoryBudget.workSide(for: p))
         light = LightEngine()
         project = p
         url = u
+        isDraft = draft
+        draftOriginal = draft ? p : nil
         suspendAutosave = false
+        projectDirty = false
+        masksDirty = false
+        lightDirty = false
+        // Ein gelöschter oder verworfener Vorgänger an derselben Stelle hat nichts mit dieser Variante zu tun.
+        histories[u.standardizedFileURL] = nil
         resetHistory()
     }
 
@@ -97,6 +114,11 @@ public final class Document {
         suspendAutosave = true
         project = nil
         url = nil
+        isDraft = false
+        draftOriginal = nil
+        projectDirty = false
+        masksDirty = false
+        lightDirty = false
         suspendAutosave = false
         resetHistory()
     }
@@ -136,6 +158,11 @@ public final class Document {
         saveTask?.cancel()
         saveTask = nil
         guard let p = project, let u = url, isDirty else { return true }
+        if isDraft {
+            // Geändert und wieder zurückgenommen: Der Entwurf bleibt einer.
+            if !masksDirty && !lightDirty && p == draftOriginal { projectDirty = false; return true }
+            return materialize(p, at: u)
+        }
         do {
             if projectDirty { try p.save(to: u) }
             if masksDirty { try engine.saveMasks(p, to: u) }
@@ -147,6 +174,58 @@ public final class Document {
         } catch {
             report(tr("Speichern fehlgeschlagen: \(error.localizedDescription)"))
             return false
+        }
+    }
+
+    /// Legt einen Entwurf sofort an, auch ohne Änderung (Duplizieren, Umbenennen). Sonst wie `saveNow()`.
+    @discardableResult
+    public func persist() -> Bool {
+        guard isDraft, let p = project, let u = url else { return saveNow() }
+        saveTask?.cancel()
+        saveTask = nil
+        return materialize(p, at: u)
+    }
+
+    /// Schreibt den Entwurf vollständig: Projekt und Masken. Ein inzwischen belegter Name wird nie überschrieben.
+    private func materialize(_ draft: Project, at u: URL) -> Bool {
+        var p = draft
+        let dst = Self.freeURL(u)
+        if dst != u { p.name = dst.deletingPathExtension().lastPathComponent }
+        do {
+            try p.save(to: dst)
+            try engine.saveMasks(p, to: dst)
+            try light.save(p.allAdjustments, to: dst)
+        } catch {
+            // Halb Geschriebenes entfernen (das Paket gab es vorher nicht), damit der nächste Versuch sauber beginnt.
+            try? FileManager.default.removeItem(at: dst)
+            report(tr("Speichern fehlgeschlagen: \(error.localizedDescription)"))
+            return false
+        }
+        updateQuietly { $0.name = p.name }
+        url = dst
+        isDraft = false
+        draftOriginal = nil
+        projectDirty = false
+        masksDirty = false
+        lightDirty = false
+        didMaterialize(dst)
+        return true
+    }
+
+    /// `u`, falls dort nichts liegt, sonst der nächste freie Name mit Zähler („Reihe 1“ → „Reihe 2“).
+    private static func freeURL(_ u: URL) -> URL {
+        // Auch eine ins Leere zeigende Verknüpfung belegt den Namen.
+        func taken(_ u: URL) -> Bool { (try? FileManager.default.attributesOfItem(atPath: u.path)) != nil }
+        guard taken(u) else { return u }
+        var base = u.deletingPathExtension().lastPathComponent, n = 2
+        if let r = base.range(of: #" \d+$"#, options: .regularExpression) {
+            n = min(Int(base[r].dropFirst()) ?? 1, 1_000_000_000) + 1
+            base = String(base[..<r.lowerBound])
+        }
+        while true {
+            let next = u.deletingLastPathComponent().appendingPathComponent("\(base) \(n).\(u.pathExtension)")
+            if !taken(next) { return next }
+            n += 1
         }
     }
 
@@ -268,7 +347,7 @@ public final class Document {
     @ObservationIgnored private var historyOrder: [URL] = []
 
     private func stashHistory() {
-        guard let u = url?.standardizedFileURL else { return }
+        guard !isDraft, let u = url?.standardizedFileURL else { return }
         histories[u] = (undoStack, redoStack)
         historyOrder.removeAll { $0 == u }
         historyOrder.append(u)

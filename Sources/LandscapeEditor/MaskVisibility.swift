@@ -54,18 +54,20 @@ public struct MaskVisibility: Equatable, Sendable {
     /// ⌥M: schwarz-weiß ein und aus.
     public mutating func toggleBlackWhite() { choose(display == .mask ? .image : .mask) }
 
-    /// Andere Ebene gewählt; der Hintergrund (`layer` false) hat keine Maske.
-    public mutating func selected(layer: Bool) {
+    /// Andere Ebene gewählt; der Hintergrund (`layer` false) hat keine Maske. Auf einer Reparatur-Ebene (`repair`)
+    /// erscheint sie nie von selbst: Dort zählt, ob die Stelle im Bild gut aussieht.
+    public mutating func selected(layer: Bool, repair: Bool = false) {
         suspended = false
         if !layer { display = .image }
         else if let held { display = held }
+        else if repair { display = .image }
         else if auto == .always { display = .overlay }
     }
 
-    /// Maske wird gerade erstellt oder geändert.
-    public mutating func edited() {
+    /// Maske wird gerade erstellt oder geändert (auf einer Reparatur-Ebene geht sie dabei nicht auf).
+    public mutating func edited(repair: Bool = false) {
         suspended = false
-        if auto != .off, display == .image { display = .overlay }
+        if !repair, auto != .off, display == .image { display = .overlay }
     }
 
     /// Ein Regler wird bedient: Was nur beim Maskieren von selbst erschien, verschwindet; sonst tritt die Maske zurück,
@@ -78,9 +80,9 @@ public struct MaskVisibility: Equatable, Sendable {
     /// Regler losgelassen: Maske wieder zeigen.
     public mutating func controlReleased() { suspended = false }
 
-    public mutating func setAuto(_ a: MaskAutoDisplay, layer: Bool) {
+    public mutating func setAuto(_ a: MaskAutoDisplay, layer: Bool, repair: Bool = false) {
         auto = a
-        if a == .always, layer, held == nil { display = .overlay }
+        if a == .always, layer, !repair, held == nil { display = .overlay }
         if a == .off, held == nil { display = .image }
     }
 }

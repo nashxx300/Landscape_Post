@@ -61,8 +61,8 @@ struct SessionGallery: View {
 
     private var grid: some View {
         let photos = lib.filteredPhotos
-        let cur = Set((app.project?.frames ?? []).map { SessionStrip.key($0.url) })
-        let first = photos.first { cur.contains(SessionStrip.key($0.url)) }?.url
+        let cur = app.stripHighlight
+        let first = photos.first { cur.strong.contains(SessionStrip.key($0.url)) }?.url
         let px = cellWidth > 260 ? 800 : 400
         return ScrollViewReader { proxy in
             ScrollView {
@@ -71,16 +71,16 @@ struct SessionGallery: View {
                     ForEach(photos, id: \.url) { p in
                         let k = SessionStrip.key(p.url)
                         VStack(spacing: 3) {
-                            SessionThumb(lib: lib, photo: p, size: px, selected: cur.contains(k),
-                                         marked: app.stripMarked.contains(k), width: cellWidth, height: cellWidth / 1.5)
+                            SessionThumb(lib: lib, photo: p, size: px, selected: cur.strong.contains(k),
+                                         related: cur.weak.contains(k), marked: app.stripMarked.contains(k), width: cellWidth, height: cellWidth / 1.5)
                             Text(p.fileName).font(.caption2).lineLimit(1).truncationMode(.middle)
-                                .foregroundStyle(cur.contains(k) ? .primary : .secondary)
+                                .foregroundStyle(cur.strong.contains(k) ? .primary : .secondary)
                                 .frame(width: cellWidth)
                         }
                         .id(p.url)
                         .contentShape(Rectangle())
                         .draggable(p.url) { ThumbnailImage(url: p.url, size: px).frame(width: 90, height: 60) }
-                        .onTapGesture { click(p, open: cur.contains(k) && cur.count == 1) }
+                        .onTapGesture { click(p) }
                     }
                 }
                 .padding(inset)
@@ -98,10 +98,10 @@ struct SessionGallery: View {
     }
 
     /// Klick wie im Streifen; Doppelklick bearbeitet das Bild und schließt die Galerie.
-    private func click(_ p: PhotoInfo, open: Bool) {
+    private func click(_ p: PhotoInfo) {
         focused = true
         let double = (NSApp.currentEvent?.clickCount ?? 1) >= 2
-        app.clickSessionStrip(p, open: open)
+        app.clickSessionStrip(p)
         if double, NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) { close() }
     }
 

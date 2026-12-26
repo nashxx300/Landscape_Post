@@ -152,18 +152,20 @@ extension Look {
 
     static let goldenLight = Look(
         id: "golden-light", name: tr("Goldenes Licht"), category: .landscape,
-        info: tr("Tief stehende Sonne: Lichter warm, Tiefen offen und kühl, wenig Klarheit für sanftes Leuchten."),
+        info: tr("Tief stehende Sonne: Orange und Gelb leuchten, Blau und Weiß bleiben, Tiefen offen und kühl."),
         strength: 0.8, layers: [
             layer(tr("Licht und Tiefe")) {
-                $0.local.highlights = -18; $0.local.shadows = 35; $0.local.whites = 8
-                $0.local.clarity = -6; $0.local.vibrance = 16
+                $0.local.highlights = -15; $0.local.shadows = 35; $0.local.whites = 8
+                $0.local.clarity = -6; $0.local.vibrance = 14; $0.local.temperature = 4
+                // Wärme über die Farbbänder statt über die Lichter: Weiß und Blau bekommen keinen Gelbstich.
+                $0.local.hsl.saturation[1] = 18; $0.local.hsl.saturation[2] = 8; $0.local.hsl.luminance[1] = 6
                 $0.colorBalance.shadows = [-4, 0, 6]
-                $0.colorBalance.highlights = [12, 2, -16]
             },
+            // Nur die mittleren Helligkeiten: Sonne und helle Wolkenkanten bleiben hell statt gelb.
             layer(tr("Warme Lichter")) {
                 $0.mask.lumEnabled = true
-                $0.mask.lumLow = 55; $0.mask.lumHigh = 100; $0.mask.lumSmooth = 35
-                $0.local.temperature = 14
+                $0.mask.lumLow = 25; $0.mask.lumHigh = 75; $0.mask.lumSmooth = 30
+                $0.local.temperature = 12
             },
             gradient(tr("Vordergrund öffnen"), from: 1, to: 0.5) { $0.local.exposure = 0.4 },
         ])
@@ -173,7 +175,7 @@ extension Look {
         info: tr("Nebel und Dunst: Stimmung erhalten statt wegrechnen, weiche Kontraste, zarte Farben."),
         strength: 0.8, layers: [
             layer(tr("Weiches Licht")) {
-                $0.local.clarity = -14; $0.local.dehaze = -4
+                $0.local.clarity = -22; $0.local.dehaze = -4
                 $0.local.highlights = -10; $0.local.whites = 6; $0.local.shadows = 10
                 $0.local.vibrance = 14
                 $0.colorBalance.shadows = [-3, 0, 5]
@@ -186,11 +188,12 @@ extension Look {
         id: "dramatic-sky", name: tr("Dramatischer Himmel"), category: .landscape,
         info: tr("Gewitter und Wolken: Himmel plastischer, Boden leicht geöffnet."),
         strength: 0.8, layers: [
+            // Zeichnung aus Klarheit und Weiß; wenig Dunst und Abdunkeln, damit ein dunkler Himmel nicht absäuft.
             sky(tr("Himmel")) {
-                $0.local.exposure = -0.2; $0.local.contrast = 35; $0.local.whites = 12
-                $0.local.clarity = 38; $0.local.dehaze = 14
+                $0.local.exposure = -0.1; $0.local.contrast = 25; $0.local.highlights = -18; $0.local.whites = 25
+                $0.local.shadows = 15; $0.local.clarity = 55; $0.local.dehaze = 6; $0.local.vibrance = 20
             },
-            ground(tr("Boden")) { $0.local.exposure = 0.4; $0.local.shadows = 22; $0.local.vibrance = 16 },
+            ground(tr("Boden")) { $0.local.exposure = 0.55; $0.local.shadows = 40; $0.local.vibrance = 14 },
         ])
 
     static let calmForest = Look(

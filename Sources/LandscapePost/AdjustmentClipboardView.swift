@@ -9,7 +9,7 @@ import SwiftUI
 extension AppModel {
     /// Pfad-Schlüssel der offenen Einzelbild-Variante (nur dann ist das offene Bild ein Ziel in Sichten).
     private var openSingleKey: String? {
-        guard let p = project, p.workflow == .single, let f = p.frames.first else { return nil }
+        guard let p = project, p.frames.count == 1, let f = p.frames.first else { return nil }
         return SessionStrip.key(f.url)
     }
 
@@ -96,15 +96,14 @@ extension AppModel {
         }
     }
 
-    /// Einzelbild-Varianten der Session nach ihrer Aufnahme (Pfad relativ zur Session).
+    /// Je Aufnahme (Pfad relativ zur Session) die Einzelbild-Variante, die gilt: die offene, sonst die zuletzt geänderte.
     func singleVariants(_ s: Session) -> [String: URL] {
         var out: [String: URL] = [:]
-        for u in s.projectFiles() {
-            guard let p = try? Project.load(from: u), p.workflow == .single, p.frames.count == 1,
-                  let f = p.frames.first else { continue }
-            let k = s.store(f.url)
-            if out[k] == nil { out[k] = u }
+        for e in variantIndex().entries where e.kind == .single {
+            let k = s.store(e.photos[0])
+            if out[k] == nil { out[k] = e.url }
         }
+        if let p = project, !isDraft, p.frames.count == 1, let u = projectURL { out[s.store(p.frames[0].url)] = u }
         return out
     }
 

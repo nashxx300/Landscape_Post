@@ -5,7 +5,7 @@ import simd
 // Zwei Bausteine für Nachtbilder in Station 4:
 // „Lichtverschmutzung“: Der Himmelshintergrund wird aus vielen Stützstellen
 // des Himmels als glatte Fläche (Polynom) geschätzt – helle Stellen der Milchstraße und Sterne fallen dabei heraus –
-// und abgezogen. Gerechnet wird wie bei GradientXTerminator im entwickelten Bild (Gamma), denn nach Tonkurve und
+// und abgezogen. Gerechnet wird im entwickelten Bild (Gamma), denn nach Tonkurve und
 // Schwarzpunkt ist der Hintergrund im Linearen kein sanfter Verlauf mehr. Es wird nur abgedunkelt: Ecken, die
 // dunkler sind als das Ziel, bleiben, wie sie sind (sonst grau verrauscht).
 // „Sterne verkleinern“: nur Sterne werden mit einem Minimumfilter
@@ -126,9 +126,8 @@ extension LightEngine {
 
     // MARK: Lichtverschmutzung
 
-    /// Schätzt den Himmelshintergrund von `img` (CPU, ≈ 512 px): Stützstellen = untere Quantile kleiner Zellen im
-    /// Himmel, Polynom je Kanal mit Ausreißer-Abweisung (Milchstraße, Wolkenränder nach oben weg).
-    func backgroundFit(_ img: MTLTexture, _ a: Adjustment) -> BgCoefGPU {
+    /// Stützstellen für den Himmelshintergrund: untere Quantile kleiner Zellen im Himmel (Gamma 2,2), mit Lage −1…1.
+    private func backgroundSamples(_ img: MTLTexture, _ a: Adjustment) -> [(u: Double, v: Double, c: SIMD3<Double>)] {
         let s = ctx.readSmall(img, maxSide: 512)
         let skyTex = a.mask.skyEnabled ? skyTexture(img) : nil
         let m = skyTex.map { ctx.readSmall($0, maxSide: 512) }
@@ -159,6 +158,13 @@ extension LightEngine {
                 pts.append((u, v, SIMD3(Double(r[q]), Double(g[q]), Double(b[q]))))
             }
         }
+        return pts
+    }
+
+    /// Schätzt den Himmelshintergrund von `img` (CPU, ≈ 512 px): Stützstellen = untere Quantile kleiner Zellen im
+    /// Himmel, Polynom je Kanal mit Ausreißer-Abweisung (Milchstraße, Wolkenränder nach oben weg).
+    func backgroundFit(_ img: MTLTexture, _ a: Adjustment) -> BgCoefGPU {
+        let pts = backgroundSamples(img, a)
         var k = BgCoefGPU()
         func lum(_ c: SIMD3<Double>) -> Double { 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z }
         let deg = Int(a.skyBackground.degree.rounded())
@@ -183,14 +189,18 @@ extension LightEngine {
             }
             let res = pts.map { p -> Double in
                 let t = terms(p.u, p.v)
-                let f = SIMD3((0..<n).reduce(0.0) { $0 + coef[0][$1] * t[$1] }, (0..<n).reduce(0.0) { $0 + coef[1][$1] * t[$1] },
-                              (0..<n).reduce(0.0) { $0 + coef[2][$1] * t[$1] })
+                var f = SIMD3<Double>.zero
+                for ch in 0..<3 { for i in 0..<n { f[ch] += coef[ch][i] * t[i] } }
                 return lum(p.c) - lum(f)
             }
             let kept = res.indices.filter { keep[$0] }.map { res[$0] }.sorted()
             let med = kept[kept.count / 2]
-            let mad = kept.map { abs($0 - med) }.sorted()[kept.count / 2] * 1.4826 + 1e-6
-            let next = res.map { $0 - med < 2 * mad && $0 - med > -3 * mad }
+            let spread = kept.map { abs($0 - med) }.sorted()
+            let mad = spread[kept.count / 2] * 1.4826 + 1e-6
+            let next = res.map { r -> Bool in
+                let d = r - med
+                return d < 2 * mad && d > -3 * mad
+            }
             if next.filter({ $0 }).count < n * 4 || next == keep { break }
             keep = next
         }

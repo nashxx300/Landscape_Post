@@ -112,6 +112,35 @@ public enum StarDetector {
     }
 }
 
+/// Gitter für schnelle Nachbarsuche unter den Sternen einer Aufnahme.
+private struct StarGrid {
+    let stars: [Star]
+    let cell: Float
+    private var cells: [SIMD2<Int>: [Int]] = [:]
+
+    init(_ stars: [Star], cell: Float) {
+        self.stars = stars
+        self.cell = cell
+        for (i, s) in stars.enumerated() { cells[SIMD2(Int(s.x / cell), Int(s.y / cell)), default: []].append(i) }
+    }
+
+    func nearest(_ p: SIMD2<Double>, _ radius: Double) -> Int? {
+        let cx = Int(p.x / Double(cell)), cy = Int(p.y / Double(cell))
+        let reach = Int((radius / Double(cell)).rounded(.up))
+        var best: Int?, bd = radius * radius
+        for j in -reach...reach {
+            for i in -reach...reach {
+                for k in cells[SIMD2(cx + i, cy + j)] ?? [] {
+                    let dx = Double(stars[k].x) - p.x, dy = Double(stars[k].y) - p.y
+                    let d = dx * dx + dy * dy
+                    if d < bd { bd = d; best = k }
+                }
+            }
+        }
+        return best
+    }
+}
+
 public enum StarAligner {
     public struct Result: Sendable {
         /// Referenz-Pixel → Pixel der Aufnahme.
@@ -119,6 +148,17 @@ public enum StarAligner {
         public var matches: Int
         /// Mittlerer Restfehler der Sterne in Pixeln.
         public var rms: Float
+    }
+
+    /// Sternpaar: Ort in der Referenz und in der Aufnahme.
+    private typealias Pair = (SIMD2<Double>, SIMD2<Double>)
+
+    /// Maße des Sternfelds, nach denen sich Suchbereiche und Toleranzen richten.
+    private struct Field {
+        /// Lange Seite des Bildes und Pixel je Pixel bei 4096 px.
+        let long: Float, unit: Float
+        /// Mitte des Sternfelds (Median).
+        let cx: Float, cy: Float
     }
 
     static func apply(_ m: simd_double3x3, _ x: Float, _ y: Float) -> SIMD2<Double> {
@@ -136,41 +176,33 @@ public enum StarAligner {
         guard ref.count >= 12, flt.count >= 12 else {
             throw LPError.message(tr("Zu wenige Sterne (\(ref.count)/\(flt.count)) zum Ausrichten"))
         }
-        var H = toDouble(initial)
         let refAll = Array(ref.prefix(800)), fltAll = Array(flt.prefix(1200))
-
-        // Gitter für schnelle Nachbarsuche
-        let cell: Float = 24 * unit
-        var grid: [SIMD2<Int>: [Int]] = [:]
-        for (i, s) in fltAll.enumerated() { grid[SIMD2(Int(s.x / cell), Int(s.y / cell)), default: []].append(i) }
-        func nearest(_ p: SIMD2<Double>, _ radius: Double) -> Int? {
-            let cx = Int(p.x / Double(cell)), cy = Int(p.y / Double(cell))
-            let reach = Int((radius / Double(cell)).rounded(.up))
-            var best: Int?, bd = radius * radius
-            for j in -reach...reach {
-                for i in -reach...reach {
-                    for k in grid[SIMD2(cx + i, cy + j)] ?? [] {
-                        let dx = Double(fltAll[k].x) - p.x, dy = Double(fltAll[k].y) - p.y
-                        let d = dx * dx + dy * dy
-                        if d < bd { bd = d; best = k }
-                    }
-                }
-            }
-            return best
+        let field = Field(long: long, unit: unit,
+                          cx: refAll.map(\.x).sorted()[refAll.count / 2], cy: refAll.map(\.y).sorted()[refAll.count / 2])
+        let coarse = try shiftByVote(toDouble(initial), ref: refAll, flt: fltAll, field)
+        let (H, pairs) = refine(coarse, ref: refAll, flt: fltAll, field)
+        guard pairs.count >= 12 else { throw LPError.message(tr("Sterne: zu wenige Paare (\(pairs.count))")) }
+        let res = pairs.map { e -> Double in
+            let q = H * SIMD3(e.0.x, e.0.y, 1)
+            return simd_length_squared(SIMD2(q.x / q.z, q.y / q.z) - e.1)
         }
+        let rms = Float((res.reduce(0, +) / Double(res.count)).squareRoot())
+        return Result(matrix: toFloat(H), matches: pairs.count, rms: rms)
+    }
 
-        // 1. Grobe Verschiebung: Abstimmung in der Mitte des Sternfelds (dort wirkt die Drehung kaum).
-        let cx = refAll.map(\.x).sorted()[refAll.count / 2], cy = refAll.map(\.y).sorted()[refAll.count / 2]
-        let central = refAll.filter { hypot($0.x - cx, $0.y - cy) < 0.3 * long }.prefix(250)
-        let maxShift = Double(0.08 * long), bin = Double(8 * unit)
+    /// Grobe Verschiebung: Abstimmung in der Mitte des Sternfelds (dort wirkt die Drehung kaum).
+    private static func shiftByVote(_ H: simd_double3x3, ref refAll: [Star], flt fltAll: [Star],
+                                    _ f: Field) throws -> simd_double3x3 {
+        let central = refAll.filter { hypot($0.x - f.cx, $0.y - f.cy) < 0.3 * f.long }.prefix(250)
+        let maxShift = Double(0.08 * f.long), bin = Double(8 * f.unit)
         let nb = Int((2 * maxShift / bin).rounded(.up)) + 1
         var votes = [Int](repeating: 0, count: nb * nb)
         var sums = [SIMD2<Double>](repeating: .zero, count: nb * nb)
         let candidates = Array(fltAll.prefix(600))
         for r in central {
             let p = apply(H, r.x, r.y)
-            for f in candidates {
-                let d = SIMD2(Double(f.x) - p.x, Double(f.y) - p.y)
+            for c in candidates {
+                let d = SIMD2(Double(c.x) - p.x, Double(c.y) - p.y)
                 guard abs(d.x) < maxShift, abs(d.y) < maxShift else { continue }
                 let i = Int((d.x + maxShift) / bin), j = Int((d.y + maxShift) / bin)
                 votes[j * nb + i] += 1
@@ -190,45 +222,47 @@ public enum StarAligner {
         for dj in -1...1 { for di in -1...1 { shift += sums[(bj + dj) * nb + bi + di]; cnt += votes[(bj + dj) * nb + bi + di] } }
         guard cnt >= 8 else { throw LPError.message(tr("Sterne: keine eindeutige Verschiebung gefunden")) }
         shift /= Double(cnt)
-        H = simd_double3x3(columns: (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(shift.x, shift.y, 1))) * H
+        return simd_double3x3(columns: (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(shift.x, shift.y, 1))) * H
+    }
 
-        // 2. Verfeinern: Bereich wachsen lassen, Suchradius schrumpfen.
+    /// Verfeinern: Bereich wachsen lassen, Suchradius schrumpfen. Liefert die Abbildung und die zuletzt genutzten Paare.
+    private static func refine(_ start: simd_double3x3, ref refAll: [Star], flt fltAll: [Star],
+                               _ f: Field) -> (simd_double3x3, [Pair]) {
+        let grid = StarGrid(fltAll, cell: 24 * f.unit)
         let steps: [(region: Float, radius: Float, homography: Bool)] = [
             (0.3, 12, false), (0.5, 8, false), (0.8, 6, false), (2, 5, true), (2, 3, true), (2, 2, true), (2, 1.5, true),
         ]
-        var last: [(SIMD2<Double>, SIMD2<Double>)] = []
-        var rms: Float = 0
+        var H = start
+        var last: [Pair] = []
         for st in steps {
-            var pairs: [(SIMD2<Double>, SIMD2<Double>)] = []
+            var pairs: [Pair] = []
             var used = Set<Int>()
-            for r in refAll where hypot(r.x - cx, r.y - cy) < st.region * long {
+            for r in refAll where hypot(r.x - f.cx, r.y - f.cy) < st.region * f.long {
                 let p = apply(H, r.x, r.y)
-                guard let k = nearest(p, Double(st.radius * unit)), !used.contains(k) else { continue }
+                guard let k = grid.nearest(p, Double(st.radius * f.unit)), !used.contains(k) else { continue }
                 used.insert(k)
                 pairs.append((SIMD2(Double(r.x), Double(r.y)), SIMD2(Double(fltAll[k].x), Double(fltAll[k].y))))
             }
             guard pairs.count >= (st.homography ? 12 : 6) else { continue }
-            // Zweimal: anpassen, Ausreißer (> 3 × Median-Fehler) verwerfen.
-            for _ in 0..<2 {
-                guard let fit = st.homography ? fitHomography(pairs) : fitAffine(pairs) else { break }
-                H = fit
-                let res = pairs.map { e -> Double in
-                    let q = H * SIMD3(e.0.x, e.0.y, 1)
-                    return simd_length(SIMD2(q.x / q.z, q.y / q.z) - e.1)
-                }
-                let med = res.sorted()[res.count / 2]
-                let keep = pairs.indices.filter { res[$0] <= max(3 * med, 0.5 * Double(unit)) }
-                if keep.count < pairs.count && keep.count >= 12 { pairs = keep.map { pairs[$0] } }
-            }
+            fitRejectingOutliers(&H, &pairs, homography: st.homography, unit: f.unit)
             last = pairs
         }
-        guard last.count >= 12 else { throw LPError.message(tr("Sterne: zu wenige Paare (\(last.count))")) }
-        let res = last.map { e -> Double in
-            let q = H * SIMD3(e.0.x, e.0.y, 1)
-            return simd_length_squared(SIMD2(q.x / q.z, q.y / q.z) - e.1)
+        return (H, last)
+    }
+
+    /// Zweimal: anpassen, Ausreißer (> 3 × Median-Fehler) verwerfen.
+    private static func fitRejectingOutliers(_ H: inout simd_double3x3, _ pairs: inout [Pair], homography: Bool, unit: Float) {
+        for _ in 0..<2 {
+            guard let fit = homography ? fitHomography(pairs) : fitAffine(pairs) else { break }
+            H = fit
+            let res = pairs.map { e -> Double in
+                let q = H * SIMD3(e.0.x, e.0.y, 1)
+                return simd_length(SIMD2(q.x / q.z, q.y / q.z) - e.1)
+            }
+            let med = res.sorted()[res.count / 2]
+            let keep = pairs.indices.filter { res[$0] <= max(3 * med, 0.5 * Double(unit)) }
+            if keep.count < pairs.count && keep.count >= 12 { pairs = keep.map { pairs[$0] } }
         }
-        rms = Float((res.reduce(0, +) / Double(res.count)).squareRoot())
-        return Result(matrix: toFloat(H), matches: last.count, rms: rms)
     }
 
     static func toDouble(_ m: simd_float3x3) -> simd_double3x3 {
@@ -407,9 +441,7 @@ extension MetalContext {
         let l = makeTexture(small.width, small.height, .r32Float)
         dispatch(cb, "lumaOut", [small, l])
         let shared = makeTexture(small.width, small.height, .r32Float, storage: .shared)
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: l, to: shared)
-        b.endEncoding()
+        encodeCopy(cb, l, to: shared)
         cb.commit(); cb.waitUntilCompleted()
         var v = [Float](repeating: 0, count: small.width * small.height)
         shared.getBytes(&v, bytesPerRow: small.width * 4, from: MTLRegionMake2D(0, 0, small.width, small.height), mipmapLevel: 0)
@@ -423,18 +455,43 @@ extension MetalContext {
         let stars = StarDetector.detect(lum, k: 5)
         let grid = StarSkyGrid.from(StarDetector.detect(lum, k: 5, isolated: true), width: lum.w, height: lum.h)
         let s = readSmall(tex, maxSide: 512)
-        let w = s.w, h = s.h, n = w * h
+        let w = s.w, h = s.h
         let rgb = s.data.map { c in SIMD3<Float>(pow(min(max(c.x, 0), 1), 1 / 2.2), pow(min(max(c.y, 0), 1), 1 / 2.2),
                                                   pow(min(max(c.z, 0), 1), 1 / 2.2)) }
-        // Band um den Horizont: oben weit (Bäume, Gipfelkreuz ragen hinein), unten schmal. Im Band entscheidet jedes
-        // Pixel, ob es der Himmelsfarbe direkt über dem Band oder der Bodenfarbe direkt darunter näher liegt.
         let k = Float(w) / Float(lum.w)
-        let up = Int(0.10 * Float(h)), down = max(2, Int(0.015 * Float(h))), ref = max(3, Int(0.04 * Float(h)))
+        let starHz = (0..<w).map { Int(grid.horizon(at: (Float($0) + 0.5) / k) * k) }
+        let size = SmallSize(w: w, h: h)
+        let horizon = nightHorizon(rgb, starHorizon: starHz, size)
+        let band = horizonBand(rgb, horizon: horizon, size)
+        let low = makeTexture(w, h, .r32Float, storage: .shared)
+        band.weight.withUnsafeBytes {
+            low.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 4)
+        }
+        let skyC = columnTexture(band.sky, size), gndC = columnTexture(band.ground, size)
+        var cb = queue.makeCommandBuffer()!
+        let guide = downscale(tex, maxSide: 4096, cb)
+        cb.commit(); cb.waitUntilCompleted()
+        let out = makeTexture(guide.width, guide.height, .r16Float)
+        cb = queue.makeCommandBuffer()!
+        dispatch(cb, "skyRefine", [guide, skyC, gndC, low, out]) { $0.set(Float(0.012), 0) }
+        cb.commit(); cb.waitUntilCompleted()
+        return (out, grid, lum, stars)
+    }
+
+    /// Größe der verkleinerten Kopie, auf der die Horizontlinie gesucht wird.
+    private struct SmallSize {
+        let w: Int, h: Int
+        /// Höhe des Farbstreifens über und unter dem Band.
+        var ref: Int { max(3, Int(0.04 * Float(h))) }
+    }
+
+    /// Horizontzeile je Spalte: von der Linie aus der Sterndichte bis zur sichtbaren Silhouette.
+    private func nightHorizon(_ rgb: [SIMD3<Float>], starHorizon starHz: [Int], _ size: SmallSize) -> [Int] {
+        let w = size.w, h = size.h, ref = size.ref
         // Über Lichtglocken (Orte am Horizont) gehen Sterne im hellen Hintergrund unter: Dort liegt der
         // Sternhorizont zu hoch. Von ihm aus nach unten gehen, solange es heller ist als die Mitte zwischen
         // Himmel (direkt darüber) und Boden (Median weit unterhalb, ganzes Bild).
         let L = rgb.map { 0.2126 * $0.x + 0.7152 * $0.y + 0.0722 * $0.z }
-        let starHz = (0..<w).map { Int(grid.horizon(at: (Float($0) + 0.5) / k) * k) }
         var deep: [Float] = []
         for x in stride(from: 0, to: w, by: 2) {
             for y in stride(from: min(h, starHz[x] + Int(0.05 * Float(h))), to: h, by: 2) { deep.append(L[y * w + x]) }
@@ -442,11 +499,7 @@ extension MetalContext {
         deep.sort()
         let lg = deep.isEmpty ? 0 : deep[deep.count / 2]
         // Himmelshelligkeit je Spalte über einer breit geglätteten Linie (einzelne falsche Spalten stören nicht).
-        let wide = max(3, w / 12)
-        let hzWide = (0..<w).map { x -> Int in
-            let v = (max(0, x - wide)...min(w - 1, x + wide)).map { starHz[$0] }.sorted()
-            return v[v.count / 2]
-        }
+        let hzWide = runningMedian(starHz, radius: max(3, w / 12))
         var hzs = starHz
         for x in 0..<w {
             let yw = min(max(hzWide[x], 1), h - 1)
@@ -473,14 +526,26 @@ extension MetalContext {
             }
             hzs[x] = y
         }
-        let hzMed = (0..<w).map { x -> Int in
-            let v = (max(0, x - 7)...min(w - 1, x + 7)).map { hzs[$0] }.sorted()
+        return runningMedian(hzs, radius: 7)
+    }
+
+    private func runningMedian(_ line: [Int], radius: Int) -> [Int] {
+        (0..<line.count).map { x in
+            let v = (max(0, x - radius)...min(line.count - 1, x + radius)).map { line[$0] }.sorted()
             return v[v.count / 2]
         }
-        var f = [Float](repeating: 0, count: n)
+    }
+
+    /// Band um den Horizont: oben weit (Bäume, Gipfelkreuz ragen hinein), unten schmal. Im Band entscheidet jedes
+    /// Pixel, ob es der Himmelsfarbe direkt über dem Band oder der Bodenfarbe direkt darunter näher liegt.
+    private func horizonBand(_ rgb: [SIMD3<Float>], horizon: [Int], _ size: SmallSize)
+        -> (weight: [Float], sky: [SIMD3<Float>], ground: [SIMD3<Float>]) {
+        let w = size.w, h = size.h, ref = size.ref
+        let up = Int(0.10 * Float(h)), down = max(2, Int(0.015 * Float(h)))
+        var f = [Float](repeating: 0, count: w * h)
         var skyCol = [SIMD3<Float>](repeating: .zero, count: w), gndCol = skyCol
         for x in 0..<w {
-            let hz = hzMed[x]
+            let hz = horizon[x]
             for y in 0..<h { f[y * w + x] = y < hz - up ? 1 : (y > hz + down ? 0 : 0.5) }
             func mean(_ r: Range<Int>) -> SIMD3<Float>? {
                 let lo = max(0, r.lowerBound), hi = min(h, r.upperBound)
@@ -491,30 +556,24 @@ extension MetalContext {
             skyCol[x] = mean((hz - up - ref)..<(hz - up)) ?? mean(0..<ref) ?? .zero
             gndCol[x] = mean((hz + down)..<(hz + down + ref)) ?? mean((h - ref)..<h) ?? .zero
         }
-        // Farben über Nachbarspalten glätten und als Texturen (konstant je Spalte) ablegen.
-        func columnTexture(_ col: [SIMD3<Float>]) -> MTLTexture {
-            let r = max(2, w / 60)
-            var data = [Float](repeating: 1, count: n * 4)
-            for x in 0..<w {
-                let lo = max(0, x - r), hi = min(w - 1, x + r)
-                let c = (lo...hi).reduce(SIMD3<Float>.zero) { $0 + col[$1] } / Float(hi - lo + 1)
-                for y in 0..<h { let i = (y * w + x) * 4; data[i] = c.x; data[i + 1] = c.y; data[i + 2] = c.z }
-            }
-            let t = makeTexture(w, h, .rgba32Float, storage: .shared)
-            data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 16) }
-            return t
+        return (f, skyCol, gndCol)
+    }
+
+    /// Farben über Nachbarspalten glätten und als Textur (konstant je Spalte) ablegen.
+    private func columnTexture(_ col: [SIMD3<Float>], _ size: SmallSize) -> MTLTexture {
+        let w = size.w, h = size.h
+        let r = max(2, w / 60)
+        var data = [Float](repeating: 1, count: w * h * 4)
+        for x in 0..<w {
+            let lo = max(0, x - r), hi = min(w - 1, x + r)
+            let c = (lo...hi).reduce(SIMD3<Float>.zero) { $0 + col[$1] } / Float(hi - lo + 1)
+            for y in 0..<h { let i = (y * w + x) * 4; data[i] = c.x; data[i + 1] = c.y; data[i + 2] = c.z }
         }
-        let low = makeTexture(w, h, .r32Float, storage: .shared)
-        f.withUnsafeBytes { low.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 4) }
-        let skyC = columnTexture(skyCol), gndC = columnTexture(gndCol)
-        var cb = queue.makeCommandBuffer()!
-        let guide = downscale(tex, maxSide: 4096, cb)
-        cb.commit(); cb.waitUntilCompleted()
-        let out = makeTexture(guide.width, guide.height, .r16Float)
-        cb = queue.makeCommandBuffer()!
-        dispatch(cb, "skyRefine", [guide, skyC, gndC, low, out]) { $0.set(Float(0.012), 0) }
-        cb.commit(); cb.waitUntilCompleted()
-        return (out, grid, lum, stars)
+        let t = makeTexture(w, h, .rgba32Float, storage: .shared)
+        data.withUnsafeBytes {
+            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 16)
+        }
+        return t
     }
 
     /// Verschiebung (normiert) von `base` nach `ref` aus den Horizontlinien zweier Himmelsmasken – unabhängig von
@@ -575,32 +634,16 @@ extension MetalContext {
         return stars.count >= 150
     }
 
-    /// Himmelsmaske für Tag und Nacht: Sternenhimmel über die Sterne, sonst über Helligkeit und Farbe.
-    /// Taugt die Sterndichte nicht (wenige Sterne, verrauschter Fels, kein Boden erkannt), gilt die Tagesmaske.
-    public func autoSkyMask(_ tex: MTLTexture) -> MTLTexture {
+    /// Himmelsmaske für Tag und Nacht. Ab Rechenart 3 ein Weg für beides (`skyMask2`). Davor: Sternenhimmel über die
+    /// Sterne, sonst über Helligkeit und Farbe; taugt die Sterndichte nicht (wenige Sterne, verrauschter Fels, kein
+    /// Boden erkannt), gilt die Tagesmaske.
+    public func autoSkyMask(_ tex: MTLTexture, process: Int = DevelopSettings.currentProcess) -> MTLTexture {
+        if process >= 3 { return skyMask2(tex, process: process) }
         if isNightSky(tex) {
             let n = nightSkyMask(tex)
             if n.grid.contrast >= 4 && n.grid.groundColumns >= 0.5 { return n.mask }
         }
         return skyMask(tex)
-    }
-
-    func gaussBlur(_ a: [Float], _ w: Int, _ h: Int, sigma: Float) -> [Float] {
-        let r = Int((sigma * 2.5).rounded(.up))
-        let k = (-r...r).map { exp(-Float($0 * $0) / (2 * sigma * sigma)) }
-        let ks = k.reduce(0, +)
-        var tmp = a, out = a
-        for y in 0..<h { for x in 0..<w {
-            var s: Float = 0
-            for d in -r...r { s += k[d + r] * a[y * w + min(max(x + d, 0), w - 1)] }
-            tmp[y * w + x] = s / ks
-        } }
-        for y in 0..<h { for x in 0..<w {
-            var s: Float = 0
-            for d in -r...r { s += k[d + r] * tmp[min(max(y + d, 0), h - 1) * w + x] }
-            out[y * w + x] = s / ks
-        } }
-        return out
     }
 }
 
@@ -684,196 +727,4 @@ kernel void stackClipped(texture2d_array<float, access::read> frames [[texture(0
     dst.write(float4(s.rgb / s.a, 1.0), gid);
 }
 """#
-}
-
-extension CompositeEngine {
-
-    // MARK: Milchstraße
-
-    /// Vordergrund unten (angeleuchtete Aufnahme oder ungerichteter Mittelwert), Himmel oben als Stapel, auf die
-    /// Sterne ausgerichtet, mit Himmelsmaske aus der Sterndichte.
-    func buildNight(_ project: Project, stars allStars: [Frame], progress: (String) -> Void) throws -> Project {
-        var p = project
-        let raw = p.develop.rawParams
-        let t0 = Date()
-        func develop(_ f: Frame) throws -> MTLTexture {
-            let d = try image(for: f, raw)
-            let cb = ctx.queue.makeCommandBuffer()!
-            let t = developer.develop(d, p.develop, frame: f, cb)
-            cb.commit(); cb.waitUntilCompleted()
-            return t
-        }
-        // 0. Angeleuchteter Vordergrund? Unten viel heller als bei den anderen, der Himmel kaum.
-        var starFrames = allStars
-        if !p.frames.contains(where: { $0.role == .base }) && starFrames.count >= 3 {
-            let parts = try starFrames.map { f -> (top: Float, bottom: Float) in
-                let s = ctx.readSmall(try develop(f), maxSide: 256)
-                func mean(_ rows: Range<Int>) -> Float {
-                    var sum: Float = 0
-                    for y in rows { for x in 0..<s.w { let c = s.data[y * s.w + x]; sum += 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z } }
-                    return sum / Float(max(1, rows.count * s.w))
-                }
-                return (mean(0..<(s.h * 2 / 5)), mean((s.h * 4 / 5)..<s.h))
-            }
-            let medBottom = parts.map(\.bottom).sorted()[parts.count / 2], medTop = parts.map(\.top).sorted()[parts.count / 2]
-            if let k = parts.indices.max(by: { parts[$0].bottom < parts[$1].bottom }),
-               parts[k].bottom > 3 * max(medBottom, 1e-5), parts[k].top < 1.6 * max(medTop, 1e-5),
-               let i = p.frames.firstIndex(where: { $0.id == starFrames[k].id }) {
-                p.frames[i].role = .base
-                progress(tr("Angeleuchteter Vordergrund erkannt: \(starFrames[k].info.fileName)"))
-                starFrames.remove(at: k)
-            }
-        }
-        guard starFrames.count >= 2 else { throw LPError.message(tr("Milchstraße: mindestens zwei Sternaufnahmen nötig")) }
-        let ordered = starFrames.sorted { ($0.info.date ?? .distantPast, $0.info.fileName) < ($1.info.date ?? .distantPast, $1.info.fileName) }
-        let r = ordered.count / 2
-        let ref = ordered[r]
-        // 1. Himmelsmaske und Sterne der Referenz (mittlere Aufnahme: kleinste Drehung zu allen anderen)
-        let refTex = try develop(ref)
-        let night = ctx.nightSkyMask(refTex)
-        nightMasks[ref.id] = night.mask
-        let refStars = night.stars.filter { night.grid.isSureSky($0.x, $0.y) }
-        progress(tr("Himmel erkannt: \(refStars.count) Sterne in \(ref.info.fileName)"))
-
-        // 2. Jede Aufnahme über die Sterne ausrichten, von der Referenz nach außen (Startwert = Nachbar).
-        var norm: [UUID: simd_float3x3] = [ref.id: matrix_identity_float3x3]
-        var failed = Set<UUID>()
-        let size = (night.luma.w, night.luma.h)
-        for side in [Array((r + 1)..<ordered.count), Array((0..<r).reversed())] {
-            var guess = matrix_identity_float3x3
-            for k in side {
-                let f = ordered[k]
-                let lum = ctx.lumaPlane(try develop(f))
-                let st = StarDetector.detect(lum, k: 6) { night.grid.isSureSky($0, $1) }
-                do {
-                    let res = try StarAligner.align(ref: refStars, flt: st, size: size, initial: guess)
-                    guess = res.matrix
-                    norm[f.id] = Self.normalize(res.matrix, from: size, to: size)
-                    progress(String(format: tr("Sterne ausgerichtet: %@ (%d Paare, Rest %.2f px)"), f.info.fileName, res.matches, res.rms))
-                } catch {
-                    failed.insert(f.id)
-                    norm[f.id] = matrix_identity_float3x3
-                    progress(tr("Sterne nicht ausgerichtet: \(f.info.fileName) – \(error) (bleibt abgewählt)"))
-                }
-            }
-        }
-
-        // 3. Ebenen: Vordergrund, darüber der Himmel
-        let used = p.frames.filter { $0.role != .unused }
-        let lit = used.filter { $0.role == .base }
-        let groundStack = used.filter { $0.role == .stack }
-        var ground: Layer
-        if let b = lit.first {
-            ground = Layer(frameID: b.id)
-        } else {
-            let members = groundStack.count >= 2 ? groundStack : ordered
-            ground = Layer(frameID: members[0].id)
-            ground.stack = LayerStack(members: members.map { StackMember(frameID: $0.id) })
-        }
-        // Vordergrund aus anderer Zeit (Blaue Stunde) oder mit anderer Belichtung: Himmelsmaske aus dieser Aufnahme
-        // (dort ist der Himmel hell, die Kante sauber); ist das Stativ dazwischen verrutscht, Lage über den Horizont.
-        var layerMask = night.mask
-        let reliable = night.grid.contrast >= 4 && night.grid.groundColumns >= 0.5
-        var toRef = matrix_identity_float3x3
-        if let b = lit.first {
-            let dt = b.info.date.flatMap { d in ref.info.date.map { abs(d.timeIntervalSince($0)) } }
-            let dEV = abs((b.info.exposureValue ?? 0) - (ref.info.exposureValue ?? 0))
-            if dt == nil || dt! > 120 || dEV > 1 {
-                let bt = try develop(b)
-                let bm = ctx.autoSkyMask(bt)
-                // Blaue Stunde: deren eigene Maske (heller Himmel, saubere Kante). Nachts angeleuchtet: angestrahlte
-                // Bäume sähen dort wie Himmel aus – dann die Maske der Sternaufnahme.
-                let nightBase = ctx.isNightSky(bt)
-                progress(tr("Vordergrund aus anderer Zeit: \(b.info.fileName)") + (nightBase ? tr(" (Nacht)") : tr(" (Dämmerung, eigene Himmelsmaske)")))
-                // Lage Vordergrund → Sternaufnahme: Mit sicherem Horizont die Verschiebung der Horizontlinien (unabhängig
-                // von Licht und Farbe, genau auf ≈ 1 px), sonst Vision.
-                let shift = reliable ? ctx.horizonShift(ref: night.mask, base: bm) : nil
-                var vision: simd_float3x3?
-                if shift == nil { do {
-                    let cb = ctx.queue.makeCommandBuffer()!
-                    let sa = ctx.display8(ctx.downscale(bt, maxSide: StackPipeline.alignMaxSide, cb), cb)
-                    let sb = ctx.display8(ctx.downscale(refTex, maxSide: StackPipeline.alignMaxSide, cb), cb)
-                    cb.commit(); cb.waitUntilCompleted()
-                    let a = ctx.cgImage(fromShared8: sa), c = ctx.cgImage(fromShared8: sb)
-                    let v = try Aligner.visionWarp(reference: a, floating: c)
-                    let px = Aligner.fullResMatrix(v, small: (a.width, a.height), full: (bt.width, bt.height))
-                    vision = Self.normalize(px, from: (bt.width, bt.height), to: (refTex.width, refTex.height))
-                } catch {
-                    progress(tr("Vordergrund: Vision-Ausrichtung fehlgeschlagen"))
-                } }
-                if let sh = shift {
-                    toRef = simd_float3x3(columns: (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(Float(sh.dx), Float(sh.dy), 1)))
-                } else if let v = vision {
-                    toRef = v
-                }
-                let c = toRef * SIMD3<Float>(0.5, 0.5, 1)
-                progress(String(format: tr("Vordergrund ausgerichtet: Bildmitte %+.1f / %+.1f px"),
-                                (Double(c.x / c.z) - 0.5) * Double(b.info.width), (Double(c.y / c.z) - 0.5) * Double(b.info.height)))
-                // Masken: Himmelsebene in Vordergrund-Koordinaten, Gewichte des Stapels in Sternaufnahme-Koordinaten.
-                layerMask = nightBase && reliable ? ctx.warpedMask(night.mask, toRef) : bm
-                if !reliable { nightMasks[ref.id] = ctx.warpedMask(bm, toRef.inverse) }
-            }
-        }
-        var sky = Layer(frameID: ref.id)
-        var st = LayerStack(members: ([ref] + ordered.filter { $0.id != ref.id }).map { f in
-            var m = StackMember(frameID: f.id)
-            var tl = Layer(frameID: f.id)
-            tl.homography = norm[f.id]! * toRef
-            m.matrix = tl.matrix
-            m.included = !failed.contains(f.id)
-            return m
-        })
-        st.mode = st.includedCount >= 3 ? .clipped : .mean
-        st.skyOnly = true
-        sky.stack = st
-        sky.hasMask = true
-        if layerMask !== night.mask, let b = lit.first {
-            // Andere Aufnahmezeit: Im weichen Maskenrand scheint sonst die dunkle Silhouette der Nachtaufnahme als
-            // Saum durch (klassisch: Maske verkleinern). Nachjustierbar unter „Maske verfeinern“.
-            var adj = MaskAdjust()
-            adj.choke = (Double(max(b.info.width, b.info.height)) / 4000).rounded()
-            sky.maskAdjust = adj
-        }
-        p.layers = [ground, sky]
-
-        let baseFrame = p.frame(ground.frameID)!
-        let bd = try image(for: baseFrame, raw)
-        width = bd.width; height = bd.height
-        fullBaseWidth = Double(bd.width) / Double(bd.scale)
-        maskSize = (width, height)
-        masks = [:]
-        alignedCache = [:]
-        for l in p.layers {
-            progress(l.stack.map { tr("Stapel: \($0.includedCount) Aufnahmen (\($0.mode.title)) …") } ?? tr("Vordergrund: \(baseFrame.info.fileName)"))
-            _ = try alignedTexture(l, p)
-        }
-        // Himmelsmaske der Himmelsebene (aus der Referenz bzw. dem Vordergrund aus anderer Zeit)
-        let m = ctx.makeTexture(width, height, .r16Float)
-        let cb = ctx.queue.makeCommandBuffer()!
-        ctx.dispatch(cb, "fillOne", [m])
-        ctx.dispatch(cb, "maskMultiply", [m, layerMask], grid: m)
-        cb.commit(); cb.waitUntilCompleted()
-        masks[sky.id] = m
-        progress(String(format: tr("Milchstraße aufgebaut in %.1f s"), Date().timeIntervalSince(t0)))
-        return p
-    }
-
-    /// Maske der Himmelsebene einer Milchstraße-Variante (für Himmel-Masken in „Licht & Farbe“), sonst nil.
-    public func compositeSkyMask(_ p: Project) -> MTLTexture? {
-        lock.lock(); defer { lock.unlock() }
-        guard let l = p.layers.first(where: { $0.stack?.skyOnly == true }), l.visible else { return nil }
-        return masks[l.id]
-    }
-
-    /// Himmelsmaske in Aufnahme-Koordinaten für einen Himmelsstapel (aus der Referenz, zwischengespeichert).
-    func nightMask(_ ref: Frame, _ p: Project, decode: (Frame) throws -> DecodedImage) throws -> MTLTexture {
-        if let m = nightMasks[ref.id] { return m }
-        let d = try decode(ref)
-        let cb = ctx.queue.makeCommandBuffer()!
-        let t = developer.develop(d, p.develop, frame: ref, cb)
-        cb.commit(); cb.waitUntilCompleted()
-        let m = ctx.nightSkyMask(t).mask
-        nightMasks[ref.id] = m
-        return m
-    }
 }

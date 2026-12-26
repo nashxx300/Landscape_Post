@@ -2,9 +2,9 @@ import AppKit
 import Metal
 import LandscapeCore
 import LandscapeEditor
+import PhotoSortUI
 import SwiftUI
 import UniformTypeIdentifiers
-@preconcurrency import Vision
 
 enum Station: Int, CaseIterable, Identifiable {
     case library, develop, combine, light, export
@@ -35,390 +35,18 @@ enum LibrarySource: Hashable {
     case album(UUID)
     case smartAlbum(UUID)
     case projects
-}
-
-/// Zustand des Ordners in Station 1.
-@MainActor @Observable
-final class LibraryModel {
-    var folder: URL?
-    var source: LibrarySource?
-    /// Titel der Ansicht (Ordner- oder Albumname).
-    var title = ""
-    var photos: [PhotoInfo] = []
-    var ratings: [URL: Rating] = [:] { didSet { visibleCache = nil } }
-    var series: [Series] = [] { didSet { visibleCache = nil } }
-    /// Gespeicherte Varianten-Dateien (.landscapepost) je standardisierter Foto-URL.
-    var photoVariants: [URL: [URL]] = [:]
-    var selection: Set<URL> = []
-    var focused: URL?
-    /// Filter (Sterne, Farben, Dateiname).
-    var filter = PhotoFilter() { didSet { visibleCache = nil } }
-    /// Schnellwahl „ab n Sternen“ (0 = alle, -1 = abgelehnt, 99 = eigene Auswahl im Filter).
-    var minStars: Int {
-        get {
-            if filter.stars.isEmpty { return 0 }
-            if filter.stars == [-1] { return -1 }
-            return (1...5).first { filter.stars == Set($0...5) } ?? 99
-        }
-        set {
-            switch newValue {
-            case 0: filter.stars = []
-            case -1: filter.stars = [-1]
-            case 1...5: filter.stars = Set(newValue...5)
-            default: break
-            }
-        }
-    }
-    /// Kantenlänge der Vorschauen in der Galerie (Punkte).
-    var thumbSize = UserDefaults.standard.object(forKey: "gallery.thumbSize") as? Double ?? 170 {
-        didSet { UserDefaults.standard.set(thumbSize, forKey: "gallery.thumbSize") }
-    }
-    static let thumbSizes = 90.0...640.0
-    func scaleThumbs(_ f: Double) { thumbSize = min(max(thumbSize * f, Self.thumbSizes.lowerBound), Self.thumbSizes.upperBound) }
-    var isScanning = false
-    var status = ""
-
-    func setSeriesKind(_ id: Series.ID, to kind: SeriesKind) {
-        guard let i = series.firstIndex(where: { $0.id == id }) else { return }
-        series[i].setKind(kind)
-    }
-
-    func refreshPhotoVariants(session: Session?) {
-        guard let session else { photoVariants = [:]; return }
-        let files = session.projectFiles()
-        Task.detached(priority: .utility) {
-            var map: [URL: [URL]] = [:]
-            for pf in files {
-                guard let proj = try? Project.load(from: pf) else { continue }
-                for f in proj.frames {
-                    let key = f.url.standardizedFileURL
-                    if !(map[key]?.contains(pf) ?? false) {
-                        map[key, default: []].append(pf)
-                    }
-                }
-            }
-            let result = map
-            await MainActor.run { self.photoVariants = result }
-        }
-    }
-    /// Gezeigter Ordner liegt auf einer Speicherkarte oder wird wie eine gesichtet: Sterne kommen in die App,
-    /// die Quelle bleibt unverändert.
-    var card: CardRatings? { didSet { visibleCache = nil } }
-    /// Ordner, der wie eine Karte gesichtet wird (nil = nur Karten).
-    var cullFolder: URL?
-    /// Wurzelordner der aktuellen Karten- oder Sichtsitzung (z. B. DCIM oder gewählter Quellordner).
-    var cardOrCullRoot: URL? {
-        if let cf = cullFolder { return cf }
-        if let f = folder {
-            if let card = CardRatings.cardRoot(of: f) {
-                let dcim = card.appendingPathComponent("DCIM")
-                return FileManager.default.fileExists(atPath: dcim.path) ? dcim : card
-            }
-            return f
-        }
-        return nil
-    }
-    /// Diese Sterne werden importiert (gemeinsam mit dem Import-Blatt; -1 = abgelehnt, 0 = ohne).
-    var importStars = IngestSettings.load().stars {
-        didSet {
-            var s = IngestSettings.load()
-            s.stars = importStars
-            do { try s.save() } catch { ErrorReporter.report(error, tr("Import-Einstellungen speichern"), category: "Import") }
-        }
-    }
-    /// Nach einer Bewertung zum nächsten Bild.
-    var autoAdvance = UserDefaults.standard.object(forKey: "autoAdvance") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(autoAdvance, forKey: "autoAdvance") }
-    }
-
-    /// Aufnahmen der Karte, die laut Import-Protokoll schon kopiert wurden (Häkchen).
-    var imported: Set<URL> = [] { didSet { visibleCache = nil } }
-    /// Bereits importierte Aufnahmen beim Sichten der Karte ausblenden.
-    var hideImported = false { didSet { visibleCache = nil } }
-
-    /// Erstes noch nicht importiertes Bild (nach aktueller Serien-Reihenfolge).
-    var firstUnimportedURL: URL? {
-        series.flatMap { $0.photos.map(\.url) }.first { !imported.contains($0) }
-            ?? photos.first { !imported.contains($0.url) }?.url
-    }
-
-    /// Springt direkt zum ersten noch nicht importierten Bild.
-    func jumpToFirstUnimported() {
-        if let u = firstUnimportedURL {
-            focused = u
-            selection = [u]
-        }
-    }
-
-    /// Aufnahmen der Karte, die der Import mitnimmt (schon importierte nicht).
-    /// Unbewertete Videos (0 Sterne) werden standardmäßig mitgenommen, solange sie nicht abgelehnt sind.
-    var importCandidates: [PhotoInfo] {
-        photos.filter { p in
-            guard !imported.contains(p.url) else { return false }
-            let s = rating(p.url).stars
-            if p.isVideo && s == 0 && !importStars.isEmpty { return true }
-            return importStars.contains(s)
-        }
-    }
-
-    /// Häkchen neu bestimmen, z. B. nach einem Import.
-    func refreshImported() {
-        guard card != nil else { imported = []; return }
-        let infos = photos
-        Task.detached(priority: .utility) {
-            let log = ImportLog()
-            let done = Set(infos.filter { log.target($0) != nil }.map(\.url))
-            await MainActor.run {
-                self.imported = done
-                // Beim Öffnen einer teilweise importierten Karte automatisch auf das erste neue Bild springen,
-                // solange der Fokus noch auf dem allerersten Bild (oder leer) steht.
-                let firstPhoto = self.series.first?.photos.first?.url ?? self.photos.first?.url
-                if !done.isEmpty, (self.focused == nil || (self.focused == firstPhoto && done.contains(firstPhoto!))),
-                   let next = self.firstUnimportedURL {
-                    self.focused = next
-                    self.selection = [next]
-                }
-            }
-        }
-    }
-
-    /// Abblenden: bewertet, aber zu wenig Sterne für den Import (unbewertete bleiben hell, bis man sie sichtet).
-    func belowImport(_ u: URL) -> Bool {
-        let s = rating(u).stars
-        return card != nil && s != 0 && !importStars.contains(s)
-    }
-
-    func openFolder() {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true
-        p.canChooseFiles = false
-        p.message = tr("Ordner mit Aufnahmen wählen")
-        guard p.runModal() == .OK, let u = p.url else { return }
-        load(u)
-    }
-
-    /// `cull`: Ordner wie eine Karte sichten (Sterne in der App, danach importieren).
-    func load(_ folder: URL, recursive: Bool = false, title: String? = nil, cull: Bool = false) {
-        self.folder = folder
-        if cull || CardRatings.cardRoot(of: folder) != nil {
-            cullFolder = folder
-        } else if cullFolder == nil {
-            cullFolder = folder
-        }
-        // Speicherkarte oder übergeordneter Ordner (z. B. DCIM mit 100NCZ_8): alle Unterordner einbeziehen.
-        let hasDirect = !Library.imageFiles(in: folder).isEmpty
-        let hasSubs = !Session.subfolders(of: folder).isEmpty
-        let recursive = recursive || cull || CardRatings.cardRoot(of: folder) != nil || (!hasDirect && hasSubs)
-        show(source: .folder(folder, recursive: recursive), title: title ?? folder.lastPathComponent) {
-            recursive ? Session.imagesRecursive(in: folder) : Library.imageFiles(in: folder)
-        }
-    }
-
-    private var loadGeneration = 0
-    /// Meldung, die das nächste Einlesen vor seine Statuszeile setzt (z. B. „3 Aufnahmen importiert“).
-    var pendingNote: String?
-
-    /// Zeigt Dateien einer Quelle; `files` läuft im Hintergrund.
-    func show(source: LibrarySource, title: String, keepSelection: Bool = false,
-              files: @escaping @Sendable () -> [URL]) {
-        self.source = source
-        self.title = title
-        if case .folder = source {} else { folder = nil }
-        if case .folder(let u, _) = source {
-            card = CardRatings.forCard(containing: u) ?? (cullFolder != nil && (u == cullFolder || u.path.hasPrefix(cullFolder!.path + "/")) ? CardRatings.forFolder(cullFolder!) : nil)
-        } else { card = nil }
-        let cardStars = card?.lookup
-        let keep = keepSelection ? selection : []
-        photos = []; series = []; selection = keep; focused = nil
-        guard source != .projects else { status = ""; return }
-        isScanning = true
-        status = tr("Lese \(title) …")
-        loadGeneration += 1
-        let gen = loadGeneration
-        Task.detached(priority: .userInitiated) {
-            let t0 = Date()
-            let urls = files()
-            let stubs = urls.compactMap(PhotoInfo.stub)
-            let stubRatings = Dictionary(uniqueKeysWithValues: stubs.map { i in
-                var r = Rating()
-                if let s = cardStars?(i) { r.stars = s }
-                return (i.url, r)
-            })
-            let stillSame = await MainActor.run { self.loadGeneration == gen }
-            guard stillSame else { return }
-            await MainActor.run {
-                self.photos = stubs
-                self.ratings = stubRatings
-                self.refreshImported()
-                self.status = tr("Lese Aufnahmedaten (\(stubs.count)) …")
-            }
-            let infos = Library.scan(urls)
-            let ratings = Dictionary(uniqueKeysWithValues: infos.map { i in
-                var r = Library.rating(for: i)
-                if let s = cardStars?(i) { r.stars = s }
-                return (i.url, r)
-            })
-            // Erst nach Zeit/Objektiv gruppieren und anzeigen, dann mit Bildvergleich verfeinern.
-            let quick = SeriesDetector.detect(infos)
-            let current = await MainActor.run { self.loadGeneration == gen }
-            guard current else { return }
-            let isCard = cardStars != nil
-            await MainActor.run {
-                self.photos = infos
-                self.ratings = ratings
-                if var card = self.card {
-                    card.touch(infos)
-                    do { try card.save() } catch { ErrorReporter.report(error, tr("Karten-Protokoll speichern"), category: "Karte") }
-                    self.card = card
-                }
-                self.refreshImported()
-                self.series = quick
-                self.isScanning = false
-                let multi = quick.filter { $0.photos.count > 1 }.count
-                let secs = Date().timeIntervalSince(t0)
-                self.status = (self.pendingNote.map { $0 + " · " } ?? "")
-                    + String(format: tr("%d Aufnahmen, %d Serien (%.1f s)"), infos.count, multi, secs)
-                self.pendingNote = nil
-            }
-            // Auf Speicherkarten oder bei sehr großen Ordnern keine 845× Full-RAW-Thumbnails für FeaturePrints dekodieren:
-            // das würde die Karte minutenlang blockieren und sichtbare Vorschaubilder ausbremsen.
-            guard !isCard && infos.count <= 150 else { return }
-            let (features, thumbs) = Self.featurePrints(infos)
-            let refined = SeriesDetector.detect(infos, features: features, thumbnails: thumbs)
-            let secs = Date().timeIntervalSince(t0)
-            await MainActor.run {
-                guard self.loadGeneration == gen else { return }
-                self.series = refined
-                let multi = refined.filter { $0.photos.count > 1 }.count
-                self.status = String(format: tr("%d Aufnahmen, %d Serien (%.1f s)"), infos.count, multi, secs)
-            }
-        }
-    }
-
-    nonisolated static func featurePrints(_ infos: [PhotoInfo]) -> ([URL: VNFeaturePrintObservation], [URL: CGImage]) {
-        var out: [URL: VNFeaturePrintObservation] = [:]
-        var thumbs: [URL: CGImage] = [:]
-        let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: infos.count) { i in
-            guard let th = Thumbnail.make(infos[i].url, maxPixel: 360) else { return }
-            let f = SeriesDetector.featurePrint(th)
-            lock.lock()
-            thumbs[infos[i].url] = th
-            if let f { out[infos[i].url] = f }
-            lock.unlock()
-        }
-        return (out, thumbs)
-    }
-
-    func rating(_ u: URL) -> Rating { ratings[u] ?? Rating() }
-
-    /// Ausgewählte Aufnahmen, sonst die fokussierte.
-    var targets: [URL] {
-        let t = selection.isEmpty ? Set([focused].compactMap { $0 }) : selection
-        return photos.map(\.url).filter { t.contains($0) }
-    }
-
-    /// Setzt die Sterne aller ausgewählten Aufnahmen (oder der fokussierten).
-    func setStars(_ n: Int) {
-        let targets = selection.isEmpty ? Set([focused].compactMap { $0 }) : selection
-        for u in targets {
-            var r = rating(u)
-            // Gleiche Taste nochmal = zurücksetzen; beim Durchgehen mit Weiterspringen nicht.
-            r.stars = (r.stars == n && n != 0 && !autoAdvance) ? 0 : n
-            ratings[u] = r
-            if card != nil, let info = photos.first(where: { $0.url == u }) {
-                card!.set(r.stars, for: info)
-                // RAW und JPEG desselben Bilds teilen sich die Sterne.
-                let k = CardRatings.key(info)
-                for p in photos where p.url != u && CardRatings.key(p) == k { ratings[p.url, default: Rating()].stars = r.stars }
-            } else {
-                do { try Library.setRating(r, for: u) } catch { status = "\(error)" }
-            }
-        }
-        if card != nil { do { try card!.save() } catch { status = "\(error)" } }
-    }
-
-    func setLabel(_ l: String?) {
-        guard card == nil else { return }   // Auf der Karte gibt es nur Sterne.
-        let targets = selection.isEmpty ? Set([focused].compactMap { $0 }) : selection
-        for u in targets {
-            var r = rating(u)
-            r.label = r.label == l ? nil : l
-            ratings[u] = r
-            do { try Library.setRating(r, for: u) } catch { status = "\(error)" }
-        }
-    }
-
-    /// Gefilterte Serien; aufeinanderfolgende Einzelbilder zu einem Abschnitt zusammengefasst.
-    var visibleSeries: [Series] { visible.series }
-
-    /// Gezeigte Aufnahmen in der Reihenfolge der Galerie.
-    var visibleURLs: [URL] { visible.urls }
-
-    /// Raster, Serienliste, Filmstreifen und jede Taste fragen nach den gezeigten Serien, oft mehrmals je
-    /// Tastendruck: nur neu bestimmen, wenn sich Serien, Filter, Sterne oder die Import-Häkchen geändert haben.
-    @ObservationIgnored private var visibleCache: (series: [Series], urls: [URL])?
-
-    private var visible: (series: [Series], urls: [URL]) {
-        if let c = visibleCache {
-            // Auch aus dem Zwischenspeicher: Lesen meldet die Ansicht für Änderungen an.
-            _ = (series, ratings, filter, card, imported, hideImported)
-            return c
-        }
-        let s = mergedSeries
-        let c = (s, s.flatMap { $0.photos.map(\.url) })
-        visibleCache = c
-        return c
-    }
-
-    private var mergedSeries: [Series] {
-        var out: [Series] = []
-        for s in filteredSeries {
-            if s.photos.count == 1, let last = out.last, last.kind == .single {
-                out[out.count - 1].photos += s.photos
-                out[out.count - 1].roles += s.roles
-            } else {
-                var c = s
-                if c.photos.count == 1 { c.kind = .single }
-                out.append(c)
-            }
-        }
-        return out
-    }
-
-    private var filteredSeries: [Series] {
-        let hideDone = card != nil && hideImported && !imported.isEmpty
-        guard filter.isActive || hideDone else { return series }
-        return series.compactMap { s in
-            let keep = s.photos.indices.filter { i in
-                let p = s.photos[i]
-                if hideDone && imported.contains(p.url) { return false }
-                return !filter.isActive || passes(p)
-            }
-            guard !keep.isEmpty else { return nil }
-            var c = s
-            c.photos = keep.map { s.photos[$0] }
-            c.roles = keep.map { s.roles[$0] }
-            return c
-        }
-    }
-
-    /// Aus der Auswahl eine neue Serie bilden (wenn die automatische Gruppierung nicht passt).
-    func seriesFromSelection() -> Series? {
-        let chosen = photos.filter { selection.contains($0.url) }
-        guard !chosen.isEmpty else { return nil }
-        var o = SeriesDetector.Options()
-        o.maxGap = .infinity
-        o.maxFeatureDistance = .infinity
-        o.maxFeatureDistanceBracket = .infinity
-        return SeriesDetector.detect(chosen, options: o).max { $0.photos.count < $1.photos.count }
-    }
+    /// Quellen, die nur die Seitenleiste kennt (Sammlung, mehrere Ordner, alle Bilder der Session).
+    case other(PhotoSortUI.LibrarySource)
 }
 
 @MainActor @Observable
 final class AppModel {
     /// Zuletzt exportierte Dateien (für „Export im Finder zeigen“).
     var lastExport: [URL] = []
+    /// Ergebnis des letzten Exports (Abschlussblock), gültig laut `currentExportResult`.
+    var exportResult: ExportResult?
+    /// In dieser Sitzung exportierte Varianten mit dem Stand beim Export.
+    var exportedStates: [URL: Project] = [:]
     /// Zählt Status-Änderungen außerhalb von Sichten, damit die Anzeige nachzieht.
     var statusRevision = 0
     /// Kopierte Anpassungen (⇧⌘C), angewendet mit ⇧⌘V.
@@ -428,17 +56,35 @@ final class AppModel {
 
     var station: Station = .library {
         didSet {
+            if revertingStation { return }
             if !stations.contains(station) { station = .develop }
-            if station != oldValue { noteState() }
-            // Beim Wechsel von „Sichten“ (Raster oder Einzelbild) nach „Entwickeln“ oder „Export“ das dort fokussierte
-            // Bild öffnen (sofern keine mehrteilige Serie offen ist – außer mehrere Bilder sollen exportiert werden).
-            if oldValue == .library, station == .develop || station == .export,
+            if station != oldValue {
+                if station == .library { libraryBaseline = library.focused }
+                // Nur Entwickeln und Kombinieren werten die Wahl einer Aufnahme aus.
+                if station != .develop && station != .combine { frameRequest = nil }
+                noteState()
+            }
+            // Beim Wechsel von „Sichten“ (Raster oder Einzelbild) nach „Entwickeln“ oder „Export“ das dort gewählte Bild
+            // öffnen. Gehört es zur offenen Variante oder wurde keines bewusst gewählt, bleibt diese offen.
+            if oldValue == .library, station == .develop || station == .export, !restoringState, !placingStation,
                let f = library.focused,
                let photo = library.photos.first(where: { $0.url == f }),
                !photo.isVideo,
-               project == nil || project?.workflow == .single || (station == .export && library.targets.count > 1),
-               project?.frames.first?.url.standardizedFileURL != f.standardizedFileURL {
-                editSingle(photo)
+               project == nil || (f != libraryBaseline && f != library.autoFocused) {
+                // Mehrere Export-Bilder: das gewählte als Einzelbild, damit jedes für sich exportiert wird.
+                let singleOnly = station == .export && library.targets.count > 1
+                if opening(photo, singleOnly: singleOnly) == .create, asksBeforeCopy(newCopies: 1) {
+                    // Erst fragen: in Sichten bleiben, die gewählte Station folgt mit „Kopieren und bearbeiten“.
+                    let target = station, baseline = libraryBaseline
+                    revertingStation = true
+                    station = .library
+                    revertingStation = false
+                    libraryBaseline = baseline
+                    noteState()
+                    switchTo(photo, singleOnly: singleOnly, keepStation: true, target: target)
+                    return
+                }
+                switchTo(photo, singleOnly: singleOnly, keepStation: true)
             }
             if station == .export, oldValue != .export {
                 let t = clipboardTargets(at: oldValue)
@@ -446,6 +92,18 @@ final class AppModel {
                 exportOpen = t.open || exportExtras.isEmpty
             }
         }
+    }
+    /// Beim Betreten von Sichten gewählte Aufnahme.
+    @ObservationIgnored private var libraryBaseline: URL?
+    /// Die Station wird gerade zurückgenommen (Rückfrage vor dem Kopieren): nichts weiter tun.
+    @ObservationIgnored private var revertingStation = false
+    /// Die App setzt gerade selbst die Station (Variante geöffnet): nichts zusätzlich öffnen.
+    @ObservationIgnored private var placingStation = false
+
+    private func place(_ s: Station) {
+        placingStation = true
+        station = s
+        placingStation = false
     }
     /// Weitere Bilder für den Export: beim Wechsel nach Export die Auswahl in Sichten bzw. die im Streifen markierten.
     var exportExtras: [PhotoInfo] = []
@@ -467,15 +125,141 @@ final class AppModel {
         if !stations.contains(station) { station = .develop }
     }
 
-    /// Doppelklick in Sichten: das Bild als Einzelbild bearbeiten. Gibt es dafür schon eine Variante, geht diese auf.
-    func editSingle(_ photo: PhotoInfo) {
-        if let s = session, let u = singleVariants(s)[s.store(photo.url)] {
-            load(u)
-            if station != .export { station = .develop }
+    // MARK: Bilder öffnen
+
+    /// Ein Bild öffnen (Doppelklick, Streifen, Pfeiltasten, Wechsel aus Sichten): dort weitermachen, wo man zuletzt war.
+    /// Gehört es zur offenen Variante, bleibt diese offen; sonst die zuletzt geänderte mit diesem Bild, sonst ein Entwurf.
+    func open(_ photo: PhotoInfo) { switchTo(photo, singleOnly: false) }
+
+    /// „Als Einzelbild bearbeiten“: die offene bzw. zuletzt geänderte Einzelbild-Variante, sonst ein Entwurf.
+    func editSingle(_ photo: PhotoInfo) { switchTo(photo, singleOnly: true) }
+
+    /// Was das Öffnen eines Bildes bedeutet.
+    private enum Opening: Equatable {
+        /// Die offene Variante bleibt, eine gespeicherte oder ein Entwurf wird geöffnet.
+        case stay, variant(URL), draft
+        /// Ohne Session bzw. von außerhalb: ausdrücklich anlegen (fragt nach Session bzw. Kopie).
+        case create
+    }
+
+    private func opening(_ photo: PhotoInfo, singleOnly: Bool) -> Opening {
+        let k = VariantIndex.key(photo.url)
+        let stays = project.map { p in
+            (!singleOnly || p.frames.count == 1) && p.frames.contains { VariantIndex.key($0.url) == k }
+        } ?? false
+        if stays { return .stay }
+        if let e = variantIndex().latest(containing: photo.url, singleOnly: singleOnly) { return .variant(e.url) }
+        if let s = session, !s.store(photo.url).hasPrefix("/") { return .draft }
+        return .create
+    }
+
+    /// `keepStation`: Die Station hat man gerade selbst gewählt. `target`: Sie wurde für die Rückfrage zurückgenommen.
+    private func switchTo(_ photo: PhotoInfo, singleOnly: Bool, keepStation: Bool = false, target: Station? = nil) {
+        guard !photo.isVideo else { return }
+        let before = station
+        switch opening(photo, singleOnly: singleOnly) {
+        case .stay: break
+        case .variant(let u): guard load(u) else { return }
+        case .draft:
+            guard let s = session else { return }
+            openDraft(photo, in: s)
+        case .create:
+            createProject(from: Series(photos: [photo], kind: .single, roles: [.base]), target: target)
             return
         }
-        createProject(from: Series(photos: [photo], kind: .single, roles: [.base]))
+        guard let p = project else { return }
+        if !keepStation { place(before == .library || !hasContent(before, p) ? .develop : before) }
+        let k = VariantIndex.key(photo.url)
+        if p.frames.count > 1, let f = p.frames.first(where: { VariantIndex.key($0.url) == k }) { selectFrame(f.url) }
     }
+
+    /// Gibt es die Station in diesem Ablauf und ist dort etwas zu sehen?
+    private func hasContent(_ s: Station, _ p: Project) -> Bool {
+        guard Station.list(p.workflow).contains(s) else { return false }
+        return switch s {
+        case .library: false
+        case .develop, .combine: true
+        case .light, .export: !p.layers.isEmpty
+        }
+    }
+
+    /// Eine Aufnahme der offenen Serie wählen (Entwickeln) bzw. ihre Ebene (Kombinieren).
+    func selectFrame(_ u: URL) {
+        currentFrame = u
+        if station == .develop || station == .combine { frameRequest = u }
+    }
+
+    /// Ein Bild ohne Variante ansehen: Die Variante entsteht erst mit der ersten Änderung.
+    private func openDraft(_ photo: PhotoInfo, in s: Session) {
+        guard finishEditing() else { return }
+        var p = singleProject(photo)
+        p.name = s.newVariantName(for: [photo.url])
+        let old = storedVariant
+        doc.create(p, at: s.newProjectURL(name: p.name), draft: true)
+        variantChanged(from: old)
+        noteState()
+    }
+
+    private func singleProject(_ photo: PhotoInfo) -> Project {
+        var p = Project(series: Series(photos: [photo], kind: .single, roles: [.base]))
+        p.workflow = .single
+        p.ensureSingleLayer()
+        return p
+    }
+
+    // MARK: Varianten der Session
+
+    /// Aktueller Überblick über die Varianten der Session (liest nur geänderte Pakete neu).
+    func variantIndex() -> VariantIndex {
+        _ = sessionRevision
+        guard let s = session else { return VariantIndex() }
+        library.variantIndex.update(s.projectFiles()) { _ = s.relink(&$0) }
+        return library.variantIndex
+    }
+
+    /// Gespeicherte Varianten mit dieser Aufnahme, zuletzt geänderte zuerst.
+    func variants(for photo: URL) -> [VariantEntry] { variantIndex().variants(containing: photo) }
+
+    /// Andere gespeicherte Fassungen mit gemeinsamen Aufnahmen.
+    func siblings(of variant: URL) -> [VariantEntry] { variantIndex().siblings(of: variant) }
+
+    /// Andere Fassungen der offenen Variante (auch eines Entwurfs).
+    var siblings: [VariantEntry] {
+        guard let p = project else { return [] }
+        return variantIndex().variants(sharing: p.frames.map(\.url), excluding: projectURL)
+    }
+
+    /// Zuletzt geänderte Variante aus genau den Aufnahmen der Serie (für „Öffnen“ statt „Variante erstellen“).
+    func existingVariant(for series: Series) -> URL? {
+        variantIndex().variants(withExactly: series.photos.map(\.url)).first?.url
+    }
+
+    /// Die zuletzt offene andere Variante (gespeichert und noch vorhanden).
+    var previousVariant: URL? {
+        _ = sessionRevision
+        guard let u = leftVariant, let s = session, u.path.hasPrefix(s.root.path + "/"),
+              u.standardizedFileURL != projectURL?.standardizedFileURL,
+              FileManager.default.fileExists(atPath: u.path) else { return nil }
+        return u
+    }
+    private var leftVariant: URL?
+
+    /// Paket der offenen Variante, falls es sie auf der Platte gibt (nil bei einem Entwurf).
+    private var storedVariant: URL? { doc.isDraft ? nil : doc.url }
+
+    /// Nach jedem Wechsel der Variante: die vorige merken, die Wahl der Aufnahme verwerfen.
+    private func variantChanged(from old: URL?) {
+        if let old, old.standardizedFileURL != doc.url?.standardizedFileURL { leftVariant = old }
+        frameRequest = nil
+        currentFrame = nil
+        // Die bisherige ist jetzt gespeichert: ihre letzte Änderung für Menü und Übersicht nachführen.
+        refreshVariants()
+    }
+
+    /// Zwischengespeicherten Stand der Varianten (`library.variantEntries` …) erneuern. Die Oberfläche liest nur
+    /// diesen; `variantIndex()` prüft die Platte und ist für das Öffnen selbst.
+    func refreshVariants() { library.refreshPhotoVariants(session: session) }
+
     /// Offene Variante mit Engines, Rückgängig und Autosave (LandscapeEditor).
     let doc = Document()
     /// Ebenen & Masken (gewählte Ebene, Werkzeug, Pinsel), gemeinsam für Entwickeln und Licht & Farbe.
@@ -490,14 +274,29 @@ final class AppModel {
     }
     /// Paket der offenen Variante in `Variants/` der Session.
     var projectURL: URL? { doc.url }
-    /// Serie, aus der nach „Neue Session …“ eine Variante entstehen soll (Ordner ohne Session).
-    var pendingSeries: Series?
+    /// Die offene Variante gibt es noch nicht auf der Platte.
+    var isDraft: Bool { doc.isDraft }
+    /// Klick oder Pfeiltaste im Streifen auf eine Aufnahme der offenen Serie: Entwickeln wählt sie, Kombinieren wählt
+    /// ihre Ebene. Die Station setzt den Wert danach auf nil.
+    var frameRequest: URL?
+    /// In Entwickeln bzw. Kombinieren gewählte Aufnahme. Die Stationen setzen den Wert, Streifen und Pfeiltasten
+    /// richten sich danach; nil = Basis. Beim Wechsel der Variante wieder nil.
+    var currentFrame: URL?
+    /// Zählt „Ebenen aufbauen“ aus der Titelleiste; Kombinieren baut dann auf.
+    var buildRequest = 0
+    /// Was nach „Neue Session …“ weitergeht (Ordner ohne Session).
+    var pendingPurpose: ImportPurpose?
 
-    /// Offene Session, nil = einzelner Ordner.
-    var session: Session?
+    /// Offene Session, nil = einzelner Ordner. Liegt in der Sichten-Ansicht.
+    var session: Session? {
+        get { library.browser.session }
+        set { library.browser.session = newValue }
+    }
     /// Zählt Änderungen an der Session (Ordner, Alben), damit die Seitenleiste neu liest.
-    var sessionRevision = 0
+    var sessionRevision = 0 { didSet { refreshVariants() } }
     var sheet: SessionSheet?
+    /// Hält das nächste Blatt zurück, bis das sichtbare zu ist.
+    @ObservationIgnored var sheetChain = SheetChain<SessionSheet>()
     /// Für das nächste Import-Blatt: nur die Auswahl (true) oder nach Sternen (false); nil = von selbst.
     var importSelection: Bool?
     /// Ein Import aus dem Finder (Drag & Drop) läuft.
@@ -509,10 +308,18 @@ final class AppModel {
 
     init() {
         lightUI = LightModel(layers: LayerEditor(doc))
+        library.host.app = self
         doc.report = { [weak self] in self?.library.status = $0 }
         ErrorReporter.handler = { [weak self] in self?.library.status = $0 }
         // Jeder Regler und Knopf setzt einen Rückgängig-Punkt: Dann soll das Masken-Overlay weg.
         doc.willCheckpoint = { [weak self] in self?.lightUI.controlUsed() }
+        // Aus einem Entwurf ist eine Variante geworden: Listen und Arbeitsstand nachführen.
+        doc.didMaterialize = { [weak self] _ in
+            guard let self else { return }
+            sessionRevision += 1
+            noteState()
+            if let p = project { library.status = tr("Variante „\(p.name)“ angelegt") }
+        }
     }
 
     /// Fenster ohne Inhalt: zeigt die Session-Auswahl.
@@ -545,6 +352,9 @@ final class AppModel {
 
     func canPerform(_ c: CommandID) -> Bool {
         switch c {
+        // In Sichten gelten Rückgängig und Wiederholen den Bewertungen und Dateien.
+        case .undo where station == .library: return library.browser.canUndo
+        case .redo where station == .library: return library.browser.canRedo
         case .undo, .redo: return lightUI.layers.canPerform(c)
         case .copyAdjustments: return canCopyAdjustments
         case .applyAdjustments: return canApplyAdjustments
@@ -555,6 +365,8 @@ final class AppModel {
     func perform(_ c: CommandID) {
         guard canPerform(c) else { return }
         switch c {
+        case .undo where station == .library: library.browser.undo()
+        case .redo where station == .library: library.browser.redo()
         case .copyAdjustments: copyAdjustments()
         case .applyAdjustments: applyAdjustments()
         default: _ = lightUI.perform(c, self)
@@ -593,20 +405,42 @@ final class AppModel {
         return a.runModal() == .alertSecondButtonReturn
     }
 
-    /// Offene Variante schließen (gespeichert ist sie schon).
-    func closeVariant() { doc.close() }
+    /// Offene Variante schließen (gespeichert ist sie schon; ein unveränderter Entwurf verfällt).
+    func closeVariant() {
+        let old = storedVariant
+        doc.close()
+        variantChanged(from: old)
+    }
 
     /// Neue Variante aus einer Serie. Sie entsteht sofort in `Variants/` der Session.
-    /// Aufnahmen außerhalb der Session werden vorher in den Capture-Ordner importiert;
-    /// ohne Session fragt die App, in welche Session die Variante soll.
-    func createProject(from series: Series) {
+    /// Aufnahmen außerhalb der Session werden vorher in den Capture-Ordner importiert, nach Rückfrage;
+    /// ohne Session fragt die App, in welche Session die Variante soll. `target`: danach dorthin (Export).
+    func createProject(from series: Series, target: Station? = nil) {
+        start(.variant(series), target: target)
+    }
+
+    /// Schnellbearbeitung: Sie speichert Varianten, also gilt dasselbe wie bei `createProject` – erst eine Session,
+    /// Aufnahmen von außerhalb vorher hineinkopieren.
+    func startBulkEdit(_ photos: [PhotoInfo]) {
+        let photos = photos.filter { !$0.isVideo }
+        guard !photos.isEmpty else { return }
+        start(.bulkEdit(photos))
+    }
+
+    func start(_ purpose: ImportPurpose, target: Station? = nil) {
         guard let s = session else {
-            sheet = .chooseSession(series)
+            present(.chooseSession(purpose))
             return
         }
-        let outside = series.photos.map(\.url).filter { s.store($0).hasPrefix("/") }
-        guard !outside.isEmpty else { return makeVariant(series, remap: [:]) }
-        guard !isImporting else { return }
+        let outside = purpose.photos.map(\.url).filter { s.store($0).hasPrefix("/") }
+        if !outside.isEmpty, isImporting {
+            library.status = tr("Es läuft noch ein Import – danach noch einmal versuchen.")
+            return
+        }
+        let method = pendingCombine
+        pendingCombine = nil
+        var request = CopyRequest(purpose: purpose, outside: outside, plan: nil, session: s, method: method, target: target)
+        guard !outside.isEmpty else { return finish(request, copies: [:]) }
         var o = SessionImport.Options()
         o.name = s.manifest.naming.importName
         o.folder = s.manifest.naming.importFolder
@@ -614,24 +448,72 @@ final class AppModel {
         // kopieren: Die Variante bekommt die vorhandene Kopie.
         o.importLog = ImportLog()
         o.importedWithin = s.root
+        // Beim Sichten der Karte vergebene Sterne stehen nur in der App: in die Kopie mitnehmen.
+        let stars = Set(outside).compactMap { u in library.photos.contains { $0.url == u } ? (u, library.rating(u).stars) : nil }
+        o.ratings = Dictionary(uniqueKeysWithValues: stars)
         isImporting = true
-        library.status = tr("Importiere \(outside.count) Aufnahmen in die Session …")
         Task.detached(priority: .userInitiated) {
             let plan = SessionImport.plan(dropped: outside, session: s, options: o)
+            await MainActor.run {
+                self.isImporting = false
+                request.plan = plan
+                if self.asksBeforeCopy(newCopies: plan.toCopy) {
+                    self.present(.copyIntoSession(request))
+                } else {
+                    self.copyIntoSession(request)
+                }
+            }
+        }
+    }
+
+    private func asksBeforeCopy(newCopies: Int) -> Bool {
+        OutsideImport.shouldAsk(newCopies: newCopies, arguments: CommandLine.arguments,
+                                suppressed: UserDefaults.standard.bool(forKey: OutsideImport.suppressKey))
+    }
+
+    /// Aufnahmen von außerhalb in die Session kopieren, danach Variante bzw. Schnellbearbeitung.
+    func copyIntoSession(_ r: CopyRequest) {
+        guard !isImporting, let plan = r.plan else { return }
+        if r.target == .export { place(.export) }
+        isImporting = true
+        library.status = plan.toCopy == 1 ? tr("Importiere 1 Aufnahme in die Session …")
+            : tr("Importiere \(plan.toCopy) Aufnahmen in die Session …")
+        Task.detached(priority: .userInitiated) {
             let result = Result { try plan.run() }
             await MainActor.run {
                 self.isImporting = false
                 switch result {
                 case .success:
-                    let map = Dictionary(plan.items.map { ($0.source.standardizedFileURL, $0.target) }) { a, _ in a }
+                    let copies = Dictionary(plan.items.map { ($0.source.standardizedFileURL, $0.target) }) { a, _ in a }
                     self.sessionRevision += 1
-                    self.makeVariant(series, remap: map)
+                    self.finish(r, copies: copies)
                 case .failure(let e):
-                    self.pendingCombine = nil
                     self.library.status = tr("Import fehlgeschlagen: \(e.localizedDescription)")
                 }
             }
         }
+    }
+
+    private func finish(_ r: CopyRequest, copies: [URL: URL]) {
+        switch r.purpose {
+        case .variant(let series):
+            makeVariant(series, remap: copies, method: r.method)
+        case .bulkEdit(let photos):
+            guard let moved = OutsideImport.relocated(photos, outside: r.outside, copies: copies) else {
+                library.status = tr("Nicht alle Aufnahmen ließen sich in die Session kopieren.")
+                return
+            }
+            present(.bulkEdit(moved))
+        }
+    }
+
+    /// Ein Blatt zeigen; ist noch eines zu sehen, folgt dieses, sobald jenes zu ist.
+    func present(_ s: SessionSheet) {
+        if sheetChain.request(s) { sheet = s }
+    }
+
+    func sheetDismissed() {
+        if let next = sheetChain.dismissed() { sheet = next }
     }
 
     /// Verrechnung für die nächste neue Variante (Rechtsklick „Kombinieren“): Rollen danach setzen, in Kombinieren aufbauen.
@@ -660,14 +542,13 @@ final class AppModel {
         createProject(from: s)
     }
 
-    private func makeVariant(_ series: Series, remap: [URL: URL]) {
+    private func makeVariant(_ series: Series, remap: [URL: URL], method pending: CombineMethod?) {
         guard finishEditing(), let s = session else { return }
         var p = Project(series: series)
         p.remap(remap)
         if p.frames.count == 1 { p.workflow = .single; p.ensureSingleLayer() }
         p.name = s.newVariantName(for: p.frames.map(\.url))
-        let method = p.frames.count > 1 ? pendingCombine : nil
-        pendingCombine = nil
+        let method = p.frames.count > 1 ? pending : nil
         if let method { method.apply(&p) } else { PanoramaCheck.fixRoles(&p) }
         let u = s.newProjectURL(name: p.name)
         do {
@@ -676,24 +557,27 @@ final class AppModel {
             library.status = tr("Variante anlegen fehlgeschlagen: \(error.localizedDescription)")
             return
         }
+        let old = storedVariant
         doc.create(p, at: u)
+        variantChanged(from: old)
         sessionRevision += 1
         library.status = tr("Variante „\(p.name)“ angelegt")
         if method != nil {
             // Gleich aufbauen: Die Aufnahmen liegen danach als Ebenen in Kombinieren.
             CombineModel.buildOnAppear = true
-            station = .combine
+            place(.combine)
         } else if station != .export {
             // Beim Wechsel nach Export (fokussiertes Bild hatte noch keine Variante) dort bleiben.
-            station = .develop
+            place(.develop)
         }
         noteState()
     }
 
-    /// Öffnet eine Variante; die bisherige ist dann schon gespeichert.
-    func load(_ u: URL) {
-        if project != nil, projectURL?.standardizedFileURL == u.standardizedFileURL { return }
-        guard finishEditing() else { return }
+    /// Öffnet eine Variante; die bisherige ist dann schon gespeichert. false = nicht geöffnet.
+    @discardableResult
+    func load(_ u: URL) -> Bool {
+        if isOpen(u) { return true }
+        guard finishEditing() else { return false }
         do {
             var p = try Project.load(from: u)
             // Variante aus einer Session: diese mit öffnen, verschobene RAWs dort suchen.
@@ -704,14 +588,18 @@ final class AppModel {
             }
             let relinked = session.map { $0.relink(&p) } ?? 0
             if relinked > 0 { library.status = tr("Verschobene Aufnahmen in der Session gefunden") }
+            let old = storedVariant
             doc.open(p, at: u, needsSave: relinked > 0)
+            variantChanged(from: old)
             if station == .library {
-                station = p.workflow == .single || p.layers.isEmpty ? .develop : (p.adjustments.isEmpty ? .combine : .light)
+                place(p.workflow == .single || p.layers.isEmpty ? .develop : (p.adjustments.isEmpty ? .combine : .light))
             }
-            if !stations.contains(station) { station = .develop }
+            if !stations.contains(station) { place(.develop) }
             noteState()
+            return true
         } catch {
-            library.status = tr("Öffnen fehlgeschlagen: \(error)")
+            library.status = tr("Öffnen fehlgeschlagen: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -722,7 +610,11 @@ final class AppModel {
     /// Kopie anlegen und öffnen, z. B. für einen zweiten Look; das Original bleibt unverändert.
     func duplicateVariant(_ u: URL) {
         guard let s = session else { return }
-        if isOpen(u) { guard finishEditing() else { return } }
+        var u = u
+        if isOpen(u) {
+            guard finishEditing(), doc.persist(), let stored = doc.url else { return }
+            u = stored
+        }
         do {
             var p = try Project.load(from: u)
             p.name = s.nextVariantName(after: p.name)
@@ -742,7 +634,11 @@ final class AppModel {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name != u.deletingPathExtension().lastPathComponent else { return }
         let open = isOpen(u)
-        if open { guard finishEditing() else { return } }
+        var u = u
+        if open {
+            guard finishEditing(), doc.persist(), let stored = doc.url else { return }
+            u = stored
+        }
         do {
             var p = try Project.load(from: u)
             p.name = name
@@ -753,6 +649,7 @@ final class AppModel {
                 doc.moved(to: dst, name: p.name)
                 noteState()
             }
+            if leftVariant?.standardizedFileURL == u.standardizedFileURL { leftVariant = dst }
             sessionRevision += 1
         } catch {
             library.status = tr("Umbenennen fehlgeschlagen: \(error.localizedDescription)")
@@ -761,6 +658,14 @@ final class AppModel {
 
     /// Variante in den Papierkorb von macOS legen (von dort zurückholbar).
     func deleteVariant(_ u: URL) {
+        // Ein Entwurf liegt noch nicht auf der Platte: einfach verwerfen.
+        if isOpen(u), doc.isDraft {
+            doc.discard()
+            variantChanged(from: nil)
+            if station != .library { station = .library }
+            noteState()
+            return
+        }
         let a = NSAlert()
         a.messageText = tr("„\(u.deletingPathExtension().lastPathComponent)“ löschen?")
         a.informativeText = tr("Die Variante kommt in den Papierkorb von macOS. Die Aufnahmen bleiben in der Session.")
@@ -768,8 +673,10 @@ final class AppModel {
         a.addButton(withTitle: tr("Abbrechen"))
         a.buttons[0].hasDestructiveAction = true
         guard a.runModal() == .alertFirstButtonReturn else { return }
+        if leftVariant?.standardizedFileURL == u.standardizedFileURL { leftVariant = nil }
         if isOpen(u) {
             doc.discard()
+            variantChanged(from: nil)
             if station != .library { station = .library }
             noteState()
         }
@@ -788,7 +695,7 @@ final class AppModel {
         guard var s = session, !restoringState else { return }
         var st = SessionState()
         st.station = station.rawValue
-        st.variant = projectURL.map { s.store($0) }
+        st.variant = storedVariant.map { s.store($0) }
         st.source = library.source.map { encode($0, s) }
         do { try s.saveState(st) } catch { return }
         session = s
@@ -802,6 +709,7 @@ final class AppModel {
         case .album(let id): "album:" + id.uuidString
         case .smartAlbum(let id): "smart:" + id.uuidString
         case .projects: "variants"
+        case .other: "folder:" + s.store(s.baseURL(.capture))
         }
     }
 
@@ -835,15 +743,47 @@ final class AppModel {
 
 // MARK: - Session
 
+/// Wofür Aufnahmen in einer Session gebraucht werden.
+enum ImportPurpose {
+    case variant(Series)
+    case bulkEdit([PhotoInfo])
+    var photos: [PhotoInfo] {
+        switch self {
+        case .variant(let s): s.photos
+        case .bulkEdit(let p): p
+        }
+    }
+}
+
+/// Vorbereitete Kopie von Aufnahmen außerhalb der Session: was beim Bestätigen geschieht.
+struct CopyRequest {
+    var purpose: ImportPurpose
+    var outside: [URL]
+    var plan: SessionImport?
+    var session: Session
+    var method: CombineMethod?
+    var target: Station?
+
+    /// Zielordner, wie er in der Session heißt (bei mehreren der Capture-Ordner).
+    var folderName: String {
+        let copied = (plan?.items ?? []).filter { !$0.skip }
+        let folders = Set(copied.map { $0.target.deletingLastPathComponent().standardizedFileURL })
+        return session.store(folders.count == 1 ? folders.first! : session.baseURL(.capture))
+    }
+}
+
 enum SessionSheet: Identifiable {
     case newSession, importImages, newAlbum, newSmartAlbum(SmartAlbum?), newFolder(URL), saveTemplate, renameAlbum(UUID)
-    /// Ordner ohne Session: In welche Session soll die neue Variante?
-    case chooseSession(Series)
+    /// Ordner ohne Session: In welche Session soll die Variante bzw. die Schnellbearbeitung?
+    case chooseSession(ImportPurpose)
+    /// Aufnahmen von außerhalb der Session: erst fragen, dann kopieren.
+    case copyIntoSession(CopyRequest)
     case renameVariant(URL)
     case bulkEdit([PhotoInfo])
     var id: String {
         switch self {
         case .chooseSession: "chooseSession"
+        case .copyIntoSession: "copyIntoSession"
         case .renameVariant(let u): "renameVariant\(u.path)"
         case .bulkEdit(let ps): "bulkEdit\(ps.count)"
 
@@ -859,40 +799,57 @@ enum SessionSheet: Identifiable {
 }
 
 extension AppModel {
-    /// Standardisierte URLs aller Fotos, für die in der aktuellen Session bereits eine Einzelbild-Variante existiert.
-    func existingSingleVariantPhotoURLs() -> Set<URL> {
+    /// Paket der offenen Variante, wenn sie das Einzelbild dieser Aufnahme ist (auch als Entwurf).
+    func openSingle(_ photo: URL) -> URL? {
+        guard let p = project, p.frames.count == 1, VariantIndex.key(p.frames[0].url) == VariantIndex.key(photo) else { return nil }
+        return projectURL
+    }
+
+    /// Standardisierte URLs der Fotos, für die in der aktuellen Session bereits eine Einzelbild-Variante existiert.
+    func existingSingleVariantURLs(of photos: [PhotoInfo]) -> Set<URL> {
         guard let s = session else { return [] }
         let keys = Set(singleVariants(s).keys)
-        return Set(library.photos.filter { keys.contains(s.store($0.url)) }.map { $0.url.standardizedFileURL })
+        return Set(photos.filter { keys.contains(s.store($0.url)) }.map { $0.url.standardizedFileURL })
+    }
+
+    /// Aufnahmen, deren vorhandene Einzelbild-Variante bei der Schnellbearbeitung die alte Rechenart behält.
+    func quickEditProcesses(_ photos: [PhotoInfo]) -> [URL: Int] {
+        guard let s = session else { return [:] }
+        let variants = singleVariants(s)
+        var out: [URL: Int] = [:]
+        for ph in photos {
+            let p = openSingle(ph.url) != nil ? project : variants[s.store(ph.url)].flatMap { try? Project.load(from: $0) }
+            if let p, p.quickEditProcess != DevelopSettings.currentProcess { out[ph.url.standardizedFileURL] = p.quickEditProcess ?? 1 }
+        }
+        return out
     }
 
     /// Speichert eine einzelne Bulk-Bearbeitung als `.landscape`-Variante (erstellt oder aktualisiert sie).
     @discardableResult
     func saveBulkVariant(for item: BulkItem, editor: BulkEditor) -> URL? {
         guard let s = session else { return nil }
-        let key = s.store(item.photo.url)
         let dev = editor.settings(for: item)
         let sky = editor.skyLayer(for: item)
 
-        let existing = singleVariants(s)[key]
+        // Die offene Variante vorher sichern (ein Entwurf wird dabei angelegt).
+        if openSingle(item.photo.url) != nil { guard doc.persist() else { return nil } }
+        let existing = openSingle(item.photo.url) ?? variantIndex().latest(containing: item.photo.url, singleOnly: true)?.url
         var p: Project
         let dst: URL
         if let u = existing, let loaded = try? Project.load(from: u) {
             p = loaded
             dst = u
         } else {
-            let series = Series(photos: [item.photo], kind: .single, roles: [.base])
-            p = Project(series: series)
-            p.workflow = .single
-            p.ensureSingleLayer()
+            p = singleProject(item.photo)
             p.name = s.newVariantName(for: [item.photo.url])
             dst = s.newProjectURL(name: p.name)
         }
+        let process = p.quickEditProcess
         p.develop = dev
-        if let sky {
-            p.adjustments.removeAll { $0.name == AutoDevelopEngine.skyLayerName }
-            p.adjustments.append(sky)
-        }
+        p.develop.process = process
+        // Die Himmels-Ebene der Automatik wird ersetzt, auch durch keine: Die Vorschau zeigt nur die neue.
+        p.adjustments.removeAll { $0.name == AutoDevelopEngine.skyLayerName }
+        if let sky { p.adjustments.append(sky) }
         editor.applyWildlife(for: item, to: &p.adjustments)
         do {
             try p.save(to: dst)
@@ -934,7 +891,7 @@ extension AppModel {
         p.canChooseDirectories = true
         p.canChooseFiles = true
         p.allowedContentTypes = [UTType(filenameExtension: Session.fileExtension) ?? .json, .folder]
-            + [UTType(filenameExtension: ForeignSession.databaseExtension)].compactMap { $0 }
+            + [UTType(filenameExtension: CaptureOne.databaseExtension)].compactMap { $0 }
         p.message = tr("Session öffnen: .lpsession-Datei oder Session-Ordner (auch aus anderen Programmen)")
         guard p.runModal() == .OK, let u = p.url else { return nil }
         return u
@@ -961,34 +918,33 @@ extension AppModel {
         do {
             openSession(try Session.open(url))
         } catch {
-            library.status = tr("Session öffnen fehlgeschlagen: \(error)")
+            library.status = tr("Session öffnen fehlgeschlagen: \(error.localizedDescription)")
             Workspace.shared.forget(url)
         }
     }
 
     func openSession(_ s: Session, showLibrary: Bool = true) {
+        if let old = session, old.root != s.root {
+            // Tabs der vorigen Session schließen.
+            // Dabei den gemerkten Stand der alten Session nicht überschreiben.
+            restoringState = true
+            library.browser.closeOtherTabs(keeping: library.browser.activeTabID)
+            library.clear()
+            restoringState = false
+        }
         session = s
         sessionRevision += 1
         Workspace.shared.noteOpened(s.root)
-        if let series = pendingSeries {
-            // Aus einem Ordner ohne Session: „Neue Session …“ für eine Variante.
-            pendingSeries = nil
+        library.browser.recentSessions = Workspace.shared.recentSessions
+        if let purpose = pendingPurpose {
+            // Aus einem Ordner ohne Session: „Neue Session …“ für Variante bzw. Schnellbearbeitung.
+            pendingPurpose = nil
             show(.folder(s.url(.capture), recursive: s.url(.capture) == s.baseURL(.capture)))
             station = .library
-            createProject(from: series)
+            start(purpose)
         } else if showLibrary {
             restoreState(s)
         }
-    }
-
-    func closeSession() {
-        session = nil
-        sessionRevision += 1
-        library.source = nil
-        library.folder = nil
-        library.photos = []
-        library.series = []
-        Workspace.shared.storeOpenSessions()
     }
 
     /// Ändert die Session und sichert die Steuerdatei; Fehler erscheinen in der Statuszeile.
@@ -997,7 +953,7 @@ extension AppModel {
         do {
             try f(&s)
         } catch {
-            library.status = "\(error)"
+            library.status = error.localizedDescription
         }
         session = s
         sessionRevision += 1
@@ -1013,32 +969,18 @@ extension AppModel {
         switch source {
         case .folder(let u, _):
             for r in SessionFolderRole.allCases where s.baseURL(r) == u || s.url(r) == u && r != .capture {
-                return loc(r.title)
+                return r.shownTitle
             }
             return u.lastPathComponent
         case .album(let id): return s.manifest.albums.first { $0.id == id }?.name ?? tr("Album")
         case .smartAlbum(let id): return s.manifest.smartAlbums.first { $0.id == id }?.name ?? tr("Intelligentes Album")
         case .projects: return tr("Varianten")
+        case .other: return ""
         }
     }
 
     func show(_ source: LibrarySource, keepSelection: Bool = false) {
-        let t = title(of: source)
-        switch source {
-        case .folder(let u, let rec):
-            library.folder = u
-            library.show(source: source, title: t, keepSelection: keepSelection) {
-                rec ? Session.imagesRecursive(in: u) : Library.imageFiles(in: u)
-            }
-        case .album(let id):
-            let files = session?.albumFiles(id) ?? []
-            library.show(source: source, title: t, keepSelection: keepSelection) { files }
-        case .smartAlbum(let id):
-            guard let s = session else { return }
-            library.show(source: source, title: t, keepSelection: keepSelection) { s.smartAlbumFiles(id) }
-        case .projects:
-            library.show(source: source, title: t) { [] }
-        }
+        library.show(source: source, keepSelection: keepSelection)
         noteState()
     }
 
@@ -1046,6 +988,16 @@ extension AppModel {
     func reloadLibrary() {
         sessionRevision += 1
         if let src = library.source { show(src, keepSelection: true) }
+    }
+
+    func confirmEmptyTrash() {
+        let a = NSAlert()
+        a.messageText = tr("Session-Papierkorb leeren?")
+        a.informativeText = tr("Die Dateien landen im Papierkorb von macOS und lassen sich dort noch zurückholen.")
+        a.addButton(withTitle: tr("In den Papierkorb von macOS legen"))
+        a.addButton(withTitle: tr("Abbrechen"))
+        a.buttons[0].hasDestructiveAction = true
+        if a.runModal() == .alertFirstButtonReturn { emptyTrash() }
     }
 
     var isShowingTrash: Bool {
@@ -1056,19 +1008,22 @@ extension AppModel {
     // MARK: Dateien
 
     private func afterMove(_ moved: [URL: URL], _ what: String) {
-        if project != nil && project!.frames.contains(where: { moved[$0.url.standardizedFileURL] != nil }) {
-            project!.remap(moved)
-        }
+        remapOpenVariant(moved)
         library.status = "\(moved.count) \(moved.count == 1 ? tr("Aufnahme") : tr("Aufnahmen")) \(what)"
         reloadLibrary()
     }
 
-    func moveSelected(to folder: URL) {
-        let files = library.targets
-        guard !files.isEmpty else { return }
-        var moved: [URL: URL] = [:]
-        updateSession { moved = try $0.move(files, to: folder) }
-        afterMove(moved, tr("nach \(folder.lastPathComponent) verschoben"))
+    /// Die Sichten-Ansicht hat Dateien bewegt (Menü, Ziehen, Rückgängig): offene Variante und Übersicht nachführen.
+    func filesMoved(_ moved: [URL: URL]) {
+        remapOpenVariant(moved)
+        sessionRevision += 1
+    }
+
+    private func remapOpenVariant(_ moved: [URL: URL]) {
+        if project != nil && project!.frames.contains(where: { moved[$0.url.standardizedFileURL] != nil }) {
+            // Ein Entwurf wird durch das Verschieben seiner Aufnahme nicht zur Variante.
+            if doc.isDraft { doc.updateQuietly { $0.remap(moved) } } else { project!.remap(moved) }
+        }
     }
 
     func moveToSelects() {
@@ -1076,7 +1031,7 @@ extension AppModel {
         guard !files.isEmpty else { return }
         var moved: [URL: URL] = [:]
         updateSession { moved = try $0.moveToSelects(files) }
-        afterMove(moved, tr("in die Auswahl verschoben"))
+        afterMove(moved, tr("nach „Beste“ verschoben"))
     }
 
     func moveToTrash() {
@@ -1102,81 +1057,65 @@ extension AppModel {
         reloadLibrary()
     }
 
-    /// Löscht Dateien und zugehörige Sidecars (.xmp, .dop usw.) von der Speicherkarte oder dem Quellordner.
+    /// Löscht Aufnahmen samt Sidecars: auf der Karte endgültig, sonst in den Papierkorb (siehe `CardDeletion`).
     func deleteFilesFromCard(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        let fm = FileManager.default
-        let deleteSet = Set(urls.map { $0.standardizedFileURL })
-        let order = library.visibleURLs
-        let nextFocus: URL? = {
-            if let f = library.focused, let idx = order.firstIndex(of: f) {
-                return order[(idx + 1)...].first { !deleteSet.contains($0.standardizedFileURL) }
-                    ?? order[..<idx].last { !deleteSet.contains($0.standardizedFileURL) }
-            }
-            return order.first { !deleteSet.contains($0.standardizedFileURL) }
-        }()
+        finishDeletion(CardDeletion().delete(urls))
+    }
 
-        var deletedCount = 0
-        var lastError: Error?
-        for u in urls {
-            let base = u.deletingPathExtension()
-            let sidecars = [
-                base.appendingPathExtension("xmp"),
-                base.appendingPathExtension("XMP"),
-                u.appendingPathExtension("xmp"),
-                u.appendingPathExtension("XMP"),
-                u.appendingPathExtension("dop"),
-                u.appendingPathExtension("DOP"),
-                base.appendingPathExtension("thm"),
-                base.appendingPathExtension("THM")
-            ]
-            for s in sidecars where fm.fileExists(atPath: s.path) {
-                try? fm.removeItem(at: s)
-            }
-            if fm.fileExists(atPath: u.path) {
-                do {
-                    try fm.removeItem(at: u)
-                    deletedCount += 1
-                } catch {
-                    lastError = error
-                }
-            }
-        }
-        library.photos.removeAll { deleteSet.contains($0.url.standardizedFileURL) }
-        for i in library.series.indices.reversed() {
-            let keep = library.series[i].photos.indices.filter { !deleteSet.contains(library.series[i].photos[$0].url.standardizedFileURL) }
-            if keep.isEmpty {
-                library.series.remove(at: i)
+    /// Nach dem Import: erst vergleichen (mehrere GB, deshalb im Hintergrund), dann löschen, dann auswerfen.
+    func deleteAfterImport(_ pairs: [(source: URL, target: URL)], thenEject card: URL?) {
+        library.status += " · " + tr("Kopien werden verglichen …")
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { CardDeletion().deleteImported(pairs) }.value
+            finishDeletion(outcome)
+            if outcome.isComplete {
+                if let card { ejectCard(card) }
             } else {
-                library.series[i].photos = keep.map { library.series[i].photos[$0] }
-                library.series[i].roles = keep.map { library.series[i].roles[$0] }
+                warnDeletion(library.status)
             }
         }
-        library.selection.subtract(urls)
-        if let nextFocus {
-            library.focused = nextFocus
-            if library.selection.isEmpty { library.selection = [nextFocus] }
-        } else {
-            library.focused = nil
+    }
+
+    func warnDeletion(_ text: String) {
+        // Erst im nächsten Durchlauf, damit das Import-Blatt schließen kann.
+        Task {
+            let alert = NSAlert()
+            alert.messageText = tr("Nicht alles gelöscht")
+            alert.informativeText = text
+            alert.alertStyle = .warning
+            alert.runModal()
         }
-        if let err = lastError, deletedCount == 0 {
-            library.status = tr("Löschen fehlgeschlagen: \(err.localizedDescription)")
-        } else {
-            let msg = tr("\(deletedCount) \(deletedCount == 1 ? tr("Datei") : tr("Dateien")) von der Karte gelöscht")
-            library.pendingNote = msg
-            library.status = msg
+    }
+
+    private func finishDeletion(_ outcome: CardDeletion.Outcome) {
+        // Nur was wirklich weg ist; der Fokus rückt dabei auf das nächste verbleibende Bild.
+        library.browser.removePhotosFromCurrentView(Set(outcome.gone.map(\.standardizedFileURL)))
+        var parts: [String] = []
+        let permanent = outcome.permanent.count, trashed = outcome.deleted.count - permanent
+        if permanent > 0 { parts.append(tr("\(permanent) von der Karte gelöscht")) }
+        if trashed > 0 { parts.append(tr("\(trashed) in den Papierkorb gelegt")) }
+        if !outcome.missing.isEmpty { parts.append(tr("\(outcome.missing.count) fehlten schon")) }
+        func first(_ f: [CardDeletion.Failure]) -> String {
+            f[0].url.lastPathComponent + ": " + f[0].reason + (f.count > 1 ? " …" : "")
         }
+        if !outcome.failed.isEmpty {
+            parts.append(tr("\(outcome.failed.count) nicht gelöscht: \(first(outcome.failed))"))
+        }
+        if !outcome.sidecarFailed.isEmpty {
+            parts.append(tr("\(outcome.sidecarFailed.count) Sidecars nicht gelöscht: \(first(outcome.sidecarFailed))"))
+        }
+        if !outcome.kept.isEmpty {
+            parts.append(tr("\(outcome.kept.count) behalten, Kopie weicht ab: \(outcome.kept[0].lastPathComponent)"))
+        }
+        let msg = parts.joined(separator: ", ")
+        // Liest die Ansicht gerade neu ein (nach dem Import), steht die Meldung vor ihrer Statuszeile.
+        library.pendingNote = msg
+        library.status = msg
         sessionRevision += 1
     }
 
-    /// Löscht die aktuell ausgewählten Dateien (oder die fokussierte) direkt von der Speicherkarte.
-    func deleteSelectedFromCard() {
-        let targets = library.targets
-        guard !targets.isEmpty else { return }
-        deleteFilesFromCard(targets)
-    }
-
-    /// Öffnet einen Bestätigungsdialog mit Aufschlüsselung nach Fotos, Videos und Dateigröße und löscht bei Bestätigung.
+    /// Fragt mit Aufschlüsselung nach Fotos, Videos und Dateigröße nach und löscht bei Bestätigung.
     func confirmDeleteFromCard() {
         let targets = library.targets
         guard !targets.isEmpty else { return }
@@ -1194,33 +1133,39 @@ extension AppModel {
         if vids > 0 { parts.append("\(vids) \(vids == 1 ? tr("Video") : tr("Videos"))") }
         let mediaDesc = parts.joined(separator: tr(" und "))
 
-        let cardName: String
-        if let f = library.folder, let root = CardRatings.cardRoot(of: f) {
-            let vname = (try? root.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? root.lastPathComponent
-            cardName = tr("der Speicherkarte „\(vname)“")
-        } else if let f = library.cullFolder ?? library.folder {
-            cardName = tr("dem Ordner „\(f.lastPathComponent)“")
-        } else {
-            cardName = tr("der Speicherkarte")
-        }
+        let place = DeletionPlace(targets)
+        let one = targets.count == 1
+        let name = targets[0].lastPathComponent
+        let folderName = (library.cullFolder ?? library.folder)?.lastPathComponent ?? ""
 
         let alert = NSAlert()
-        alert.messageText = targets.count > 1
-            ? tr("\(targets.count) Dateien unwiderruflich löschen?")
-            : tr("„\(targets[0].lastPathComponent)“ unwiderruflich löschen?")
-        alert.informativeText = tr("Möchtest du \(mediaDesc) (insgesamt \(sizeStr)) samt zugehöriger Sidecars direkt von \(cardName) löschen?\n\nDieser Vorgang landet nicht im Papierkorb und kann nicht rückgängig gemacht werden.")
-        alert.alertStyle = .critical
-        alert.addButton(withTitle: targets.count > 1 ? tr("\(targets.count) Dateien löschen") : tr("Datei löschen"))
+        switch place {
+        case .card:
+            var cardName = tr("der Speicherkarte")
+            if let root = CardRatings.cardRoot(of: targets[0]) {
+                let vname = (try? root.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? root.lastPathComponent
+                cardName = tr("der Speicherkarte „\(vname)“")
+            }
+            alert.messageText = one ? tr("„\(name)“ unwiderruflich löschen?") : tr("\(targets.count) Dateien unwiderruflich löschen?")
+            alert.informativeText = tr("Möchtest du \(mediaDesc) (insgesamt \(sizeStr)) samt zugehöriger Sidecars direkt von \(cardName) löschen?\n\nDieser Vorgang landet nicht im Papierkorb und kann nicht rückgängig gemacht werden.")
+            alert.alertStyle = .critical
+            alert.addButton(withTitle: one ? tr("Datei löschen") : tr("\(targets.count) Dateien löschen"))
+        case .folder:
+            alert.messageText = one ? tr("„\(name)“ in den Papierkorb legen?") : tr("\(targets.count) Dateien in den Papierkorb legen?")
+            alert.informativeText = tr("\(mediaDesc) (insgesamt \(sizeStr)) samt zugehöriger Sidecars aus dem Ordner „\(folderName)“.\n\nDie Dateien liegen dann im Papierkorb von macOS und können dort wiederhergestellt werden.")
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: tr("In den Papierkorb"))
+        case .mixed:
+            let permanent = targets.filter { CardDeletion().isOnCard($0) }.count
+            alert.messageText = tr("\(targets.count) Dateien löschen?")
+            alert.informativeText = tr("\(mediaDesc) (insgesamt \(sizeStr)) samt zugehöriger Sidecars.\n\n\(permanent) Dateien auf der Speicherkarte werden unwiderruflich gelöscht. \(targets.count - permanent) Dateien kommen in den Papierkorb von macOS und können dort wiederhergestellt werden.")
+            alert.alertStyle = .critical
+            alert.addButton(withTitle: tr("\(targets.count) Dateien löschen"))
+        }
         alert.addButton(withTitle: tr("Abbrechen"))
         if alert.runModal() == .alertFirstButtonReturn {
             deleteFilesFromCard(targets)
         }
-    }
-
-    func addSelected(toAlbum id: UUID) {
-        let files = library.targets
-        updateSession { try $0.add(files, toAlbum: id) }
-        library.status = tr("\(files.count) zum Album hinzugefügt")
     }
 
     func removeSelectedFromAlbum() {
@@ -1243,7 +1188,7 @@ extension AppModel {
     /// bei gleichem Namen). Sterne und Etiketten liest die Bibliothek ohnehin laufend aus deren Einstellungsdateien.
     func mergeForeignAlbums() {
         updateSession { s in
-            let r = try s.mergeForeignAlbums()
+            let r = try s.mergeCaptureOneAlbums()
             var msg = tr("Aus fremder Session: \(r.albums) \(r.albums == 1 ? tr("Album") : tr("Alben")), \(r.smart) intelligente")
             if !r.skipped.isEmpty { msg += tr(" · nicht übernommen: ") + r.skipped.joined(separator: ", ") }
             library.status = msg
@@ -1316,7 +1261,7 @@ extension AppModel {
             } catch {
                 await MainActor.run {
                     self.isImporting = false
-                    self.library.status = "\(error)"
+                    self.library.status = error.localizedDescription
                 }
             }
         }

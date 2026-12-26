@@ -498,6 +498,9 @@ public struct Adjustment: Codable, Identifiable, Equatable, Sendable {
     public var gradientMap = GradientMap()
     /// Gruppe eines angewendeten Looks (`Look.id`); nil bei allen anderen Ebenen.
     public var lookID: String?
+    /// Nur zur Laufzeit (nicht gespeichert): Rechenart der Variante und Lichterreserve des Bildes darunter.
+    public var process = DevelopSettings.currentProcess
+    public var reserve = false
 
     public init(kind: AdjustmentKind) {
         self.kind = kind
@@ -573,19 +576,6 @@ public struct Adjustment: Codable, Identifiable, Equatable, Sendable {
         !kind.isSpecial && local.isZero && colorBalance.isZero && curves.isIdentity && levels.isIdentity
     }
 
-    /// Lokale Einstellungen zurücksetzen (Maske bleibt).
-    public mutating func resetSettings() {
-        let fresh = Adjustment(kind: kind)
-        hueSat = fresh.hueSat
-        blackWhite = fresh.blackWhite
-        gradientMap = fresh.gradientMap
-        local = fresh.local
-        colorBalance = ColorBalance()
-        curves = fresh.curves
-        levels = fresh.levels
-        glow.size = fresh.glow.size; glow.spread = fresh.glow.spread; glow.count = fresh.glow.count
-    }
-
     /// „Umkehren“: das genaue Gegenteil der sichtbaren Maske, noch einmal geschaltet wieder die alte.
     public mutating func setInverted(_ on: Bool) {
         guard on != mask.isInverted else { return }
@@ -655,6 +645,12 @@ public struct Adjustment: Codable, Identifiable, Equatable, Sendable {
         c.name = name + (invert ? tr(" (umgekehrt)") : tr(" Kopie"))
         if invert { c.setInverted(!mask.isInverted) }
         return c
+    }
+}
+
+extension Array where Element == Adjustment {
+    public func stamped(process: Int, reserve: Bool) -> [Adjustment] {
+        map { var a = $0; a.process = process; a.reserve = reserve; return a }
     }
 }
 

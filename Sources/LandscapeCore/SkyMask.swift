@@ -107,7 +107,7 @@ extension MetalContext {
             }
             conn = Self.widestPathFromTop(sky, w, h)
         }
-        var f = (0..<n).map { i -> Float in
+        let f = (0..<n).map { i -> Float in
             let v = min(sky[i], conn[i])
             let t2 = min(max((v - 0.3) / 0.4, 0), 1)
             return Float(t2 * t2 * (3 - 2 * t2))
@@ -187,10 +187,10 @@ extension MetalContext {
     }
 
     /// Breitester Pfad vom oberen Rand: max über Wege des Minimums entlang des Weges.
-    static func widestPathFromTop(_ m: [Double], _ w: Int, _ h: Int) -> [Double] {
+    static func widestPathFromTop(_ m: [Double], _ w: Int, _ h: Int, maxPasses: Int = 80) -> [Double] {
         var conn = [Double](repeating: 0, count: w * h)
         for x in 0..<w { conn[x] = m[x] }
-        for _ in 0..<80 {
+        for _ in 0..<maxPasses {
             var changed = false
             for pass in 0..<2 {
                 let ys = pass == 0 ? Array(0..<h) : Array((0..<h).reversed())
@@ -245,7 +245,7 @@ extension CompositeEngine {
         lock.lock(); defer { lock.unlock() }
         guard p.layers.contains(where: { $0.id == id }) else { return }
         let src = try alignedTexture(p.layers[0], p)
-        let sky = ctx.autoSkyMask(src)
+        let sky = ctx.autoSkyMask(src, process: p.develop.process ?? 1)
         let m = ctx.makeTexture(width, height, .r16Float)
         let cb = ctx.queue.makeCommandBuffer()!
         ctx.dispatch(cb, "fillOne", [m])

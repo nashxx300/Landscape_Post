@@ -8,32 +8,39 @@ public struct RawParams: Hashable, Sendable {
     public var tint: Double?
     public var lensCorrection = true
     public var noiseReduction: Double?
+    /// Rechenart: bestimmt, welche Analysebilder das Dekodieren mitrechnet.
+    public var process = DevelopSettings.currentProcess
 }
 
 extension DevelopSettings {
     public var rawParams: RawParams {
-        RawParams(temperature: temperature, tint: tint, lensCorrection: lensCorrection, noiseReduction: noiseReduction)
+        RawParams(temperature: temperature, tint: tint, lensCorrection: lensCorrection, noiseReduction: noiseReduction,
+                  process: process ?? 1)
     }
 }
 
-/// Eine dekodierte Aufnahme (linear, mit Lichterreserve) samt Helligkeitspyramide für die Entwicklung.
+/// Eine dekodierte Aufnahme (linear, mit Lichterreserve) samt den Hilfsbildern für die Entwicklung.
 public final class DecodedImage: @unchecked Sendable {
     public let url: URL
     public let scale: Float
     public let raw: RawParams
     public let texture: MTLTexture
-    /// log2-Helligkeit, Ebene 0 = volle Größe, jede weitere halb so groß.
+    /// Aus RAW dekodiert: Werte über 1,0 sind Lichterreserve.
+    public let reserve: Bool
+    /// Rechenart 1: log2-Helligkeit, Ebene 0 = volle Größe, jede weitere halb so groß (sonst leer).
     let pyramid: [MTLTexture]
     let toneLevel: Int
     let clarityLevel: Int
+    /// Rechenart 2 (sonst nil).
+    let analysis: Analysis?
     /// Weißabgleich der Aufnahme (nur RAW).
     public let asShotTemperature: Double?
     public let asShotTint: Double?
 
-    init(url: URL, scale: Float, raw: RawParams, texture: MTLTexture, pyramid: [MTLTexture], toneLevel: Int,
-         clarityLevel: Int, asShotTemperature: Double?, asShotTint: Double?) {
-        self.url = url; self.scale = scale; self.raw = raw; self.texture = texture; self.pyramid = pyramid
-        self.toneLevel = toneLevel; self.clarityLevel = clarityLevel
+    init(url: URL, scale: Float, raw: RawParams, texture: MTLTexture, reserve: Bool, maps: Developer.Maps,
+         asShotTemperature: Double?, asShotTint: Double?) {
+        self.url = url; self.scale = scale; self.raw = raw; self.texture = texture; self.reserve = reserve
+        (pyramid, toneLevel, clarityLevel, analysis) = maps
         self.asShotTemperature = asShotTemperature; self.asShotTint = asShotTint
     }
 
@@ -46,7 +53,7 @@ struct DevParamsGPU {
     var exposure: Float = 0, contrast: Float = 0, highlights: Float = 0, shadows: Float = 0
     var whites: Float = 0, blacks: Float = 0, clarity: Float = 0, dehaze: Float = 0
     var vibrance: Float = 0, saturation: Float = 0, sharpenAmount: Float = 0, sharpenRadius: Float = 1
-    var sharpenDetail: Float = 0.25, sharpenMasking: Float = 0, vignette: Float = 0, pad0: Float = 0
+    var sharpenDetail: Float = 0.25, sharpenMasking: Float = 0, vignette: Float = 0, shadowsByBlack: Float = 0
     var hue0 = SIMD4<Float>(), hue1 = SIMD4<Float>()
     var sat0 = SIMD4<Float>(), sat1 = SIMD4<Float>()
     var lum0 = SIMD4<Float>(), lum1 = SIMD4<Float>()
@@ -75,7 +82,10 @@ public final class Developer: @unchecked Sendable {
         var image: CIImage
         var asShot: (Double?, Double?) = (nil, nil)
         var scale: Float = 1
-        if ImageLoader.rawExtensions.contains(url.pathExtension.lowercased()) {
+        // Nur RAW: Grundbelichtung der Datei für die Farbe über Weiß.
+        var baselineExposure: Float?
+        let isRaw = ImageLoader.rawExtensions.contains(url.pathExtension.lowercased())
+        if isRaw {
             let f = try ImageLoader.rawFilter(url)
             asShot = (Double(f.neutralTemperature), Double(f.neutralTint))
             scale = min(1, limit / Float(max(f.nativeSize.width, f.nativeSize.height)))
@@ -88,6 +98,7 @@ public final class Developer: @unchecked Sendable {
             if let nr = raw.noiseReduction, f.isLuminanceNoiseReductionSupported {
                 f.luminanceNoiseReductionAmount = Float(nr / 100)
             }
+            baselineExposure = f.baselineExposure
             guard let out = f.outputImage else { throw LPError.cannotLoad(url) }
             image = out
         } else {
@@ -115,14 +126,24 @@ public final class Developer: @unchecked Sendable {
         let tex = ctx.makeTexture(w, h)
         let cb = ctx.queue.makeCommandBuffer()!
         try ctx.render(image, into: tex, cb)
-        let (pyr, toneLevel, clarityLevel) = luminancePyramid(tex, cb)
+        if let be = baselineExposure, raw.process >= 3 { fadeHighlights(tex, baselineExposure: be, cb) }
+        let maps = maps(tex, process: raw.process, veil: true, cb)
         cb.commit(); cb.waitUntilCompleted()
         if let err = cb.error { throw LPError.message(tr("GPU-Fehler: \(err.localizedDescription)")) }
-        return DecodedImage(url: url, scale: scale, raw: raw, texture: tex, pyramid: pyr, toneLevel: toneLevel,
-                            clarityLevel: clarityLevel, asShotTemperature: asShot.0, asShotTint: asShot.1)
+        return DecodedImage(url: url, scale: scale, raw: raw, texture: tex, reserve: isRaw, maps: maps,
+                            asShotTemperature: asShot.0, asShotTint: asShot.1)
     }
 
-    /// log2-Helligkeitspyramide für Lichter/Tiefen und Klarheit.
+    typealias Maps = (pyramid: [MTLTexture], toneLevel: Int, clarityLevel: Int, analysis: Analysis?)
+
+    /// Die Hilfsbilder, die die Rechenart braucht.
+    func maps(_ tex: MTLTexture, process: Int, veil: Bool, _ cb: MTLCommandBuffer) -> Maps {
+        if process >= 2 { return ([], 0, 0, analysis(tex, veil: veil, cb)) }
+        let (pyr, tl, cl) = luminancePyramid(tex, cb)
+        return (pyr, tl, cl, nil)
+    }
+
+    /// log2-Helligkeitspyramide für Lichter/Tiefen und Klarheit (Rechenart 1).
     func luminancePyramid(_ tex: MTLTexture, _ cb: MTLCommandBuffer) -> ([MTLTexture], Int, Int) {
         let long = Float(max(tex.width, tex.height))
         // Basisschicht ≈ 1,5 % der Bildbreite (Lichter/Tiefen), Klarheit ≈ 0,4 %.
@@ -141,10 +162,12 @@ public final class Developer: @unchecked Sendable {
 
     /// Bereits entwickeltes Bild (z. B. das Composite) für eine weitere Entwicklung vorbereiten.
     /// `scale` = Arbeitsauflösung / volle Auflösung (für Radien).
-    func prepare(_ tex: MTLTexture, scale: Float, _ cb: MTLCommandBuffer) -> DecodedImage {
-        let (pyr, tl, cl) = luminancePyramid(tex, cb)
-        return DecodedImage(url: URL(fileURLWithPath: "/"), scale: scale, raw: RawParams(), texture: tex, pyramid: pyr,
-                            toneLevel: tl, clarityLevel: cl, asShotTemperature: nil, asShotTint: nil)
+    /// `reserve` = Werte über 1,0 sind Lichterreserve aus RAW; `veil` = „Dunst entfernen“ wird gebraucht.
+    func prepare(_ tex: MTLTexture, scale: Float, reserve: Bool = false, process: Int = DevelopSettings.currentProcess,
+                 veil: Bool = false, _ cb: MTLCommandBuffer) -> DecodedImage {
+        DecodedImage(url: URL(fileURLWithPath: "/"), scale: scale, raw: RawParams(process: process), texture: tex,
+                     reserve: reserve, maps: maps(tex, process: process, veil: veil, cb),
+                     asShotTemperature: nil, asShotTint: nil)
     }
 
     // MARK: Weißabgleich-Vorschau
@@ -175,10 +198,41 @@ public final class Developer: @unchecked Sendable {
         let tex = ctx.makeTexture(img.width, img.height)
         let cb = ctx.queue.makeCommandBuffer()!
         ctx.dispatch(cb, "colorMatrix", [img.texture, tex]) { $0.set(m, 0) }
-        let (pyr, toneLevel, clarityLevel) = luminancePyramid(tex, cb)
+        let maps = maps(tex, process: raw.process, veil: true, cb)
         cb.commit()
-        return DecodedImage(url: img.url, scale: img.scale, raw: raw, texture: tex, pyramid: pyr, toneLevel: toneLevel,
-                            clarityLevel: clarityLevel, asShotTemperature: img.asShotTemperature, asShotTint: img.asShotTint)
+        return DecodedImage(url: img.url, scale: img.scale, raw: raw, texture: tex, reserve: img.reserve, maps: maps,
+                            asShotTemperature: img.asShotTemperature, asShotTint: img.asShotTint)
+    }
+
+    /// Farbe über Weiß warm auslaufen lassen: Am Sensor läuft zuerst ein Kanal über, die Schulter macht den Sprung
+    /// im Farbverhältnis sonst als harten Rand um die Sonne sichtbar. Die Übersteuerungsgrenze sinkt mit der
+    /// Grundbelichtung der Datei (Kamera mit Lichterschutz: früher). Bis 1,0 und in der Helligkeit unverändert.
+    func fadeHighlights(_ tex: MTLTexture, baselineExposure: Float, _ cb: MTLCommandBuffer) {
+        let full = simd_clamp(1.35 + baselineExposure, 0.6, 1.8)
+        let area = highlightArea(tex, cb)
+        ctx.dispatch(cb, "highlightFade", [tex, area], grid: tex) { $0.set(full, 0) }
+    }
+
+    /// Hellster Kanal der Umgebung, immer aus 256 Bildpunkten lange Seite (≈ 1,5 % Radius, unabhängig von der Auflösung).
+    private func highlightArea(_ tex: MTLTexture, _ cb: MTLCommandBuffer) -> MTLTexture {
+        let long = max(tex.width, tex.height), target = min(256, long)
+        var t = ctx.makeTexture(tex.width, tex.height, .r16Float)
+        ctx.dispatch(cb, "highlightPeak", [tex, t])
+        func shrink(_ w: Int, _ h: Int) {
+            let out = ctx.makeTexture(w, h, .r16Float)
+            ctx.dispatch(cb, "analysisShrink", [t, out])
+            t = out
+        }
+        while max(t.width, t.height) / 2 >= target { shrink(max(1, t.width / 2), max(1, t.height / 2)) }
+        let w = max(1, (tex.width * target + long / 2) / long), h = max(1, (tex.height * target + long / 2) / long)
+        if t.width != w || t.height != h { shrink(w, h) }
+        struct Box { var step: SIMD2<Int32>; var radius: Int32; var pad: Int32 = 0 }
+        for step in [SIMD2<Int32>(1, 0), SIMD2(0, 1), SIMD2(1, 0), SIMD2(0, 1)] {
+            let out = ctx.makeTexture(w, h, .r16Float)
+            ctx.dispatch(cb, "guidedBox", [t, out]) { $0.set(Box(step: step, radius: 3), 0) }
+            t = out
+        }
+        return t
     }
 
     /// Bestimmt Temperatur (Kelvin) und Tönung für einen gemessenen linearen RGB-Wert, sodass dieser neutralgrau wird.
@@ -236,8 +290,17 @@ public final class Developer: @unchecked Sendable {
         p.contrast = Float(s.contrast / 100)
         p.highlights = Float((s.highlights + a.highlights) / 100)
         p.shadows = Float((s.shadows + a.shadows) / 100)
-        p.whites = Float(s.whites / 100)
-        p.blacks = Float(s.blacks / 100)
+        // Serie + Aufnahme zusammen nie über ±100 (sonst Tonwertumkehr).
+        if !s.isLegacy {
+            p.highlights = min(max(p.highlights, -1), 1)
+            p.shadows = min(max(p.shadows, -1), 1)
+        }
+        p.whites = Float((s.whites + a.whites) / 100)
+        p.blacks = Float((s.blacks + a.blacks) / 100)
+        if !s.isLegacy {
+            if a.whites != 0 { p.whites = min(max(p.whites, -1), 1) }
+            if a.blacks != 0 { p.blacks = min(max(p.blacks, -1), 1) }
+        }
         p.clarity = Float(s.clarity / 100)
         p.dehaze = Float(s.dehaze / 100)
         p.vibrance = Float(s.vibrance / 100)
@@ -247,6 +310,7 @@ public final class Developer: @unchecked Sendable {
         p.sharpenDetail = Float(s.sharpen.detail / 100)
         p.sharpenMasking = Float(s.sharpen.masking / 100)
         p.vignette = Float(s.vignette / 100)
+        p.shadowsByBlack = (s.process ?? 1) >= 3 ? 1 : 0
         func v(_ a: [Double], _ o: Int) -> SIMD4<Float> {
             SIMD4(Float(a[o] / 100), Float(a[o + 1] / 100), Float(a[o + 2] / 100), Float(a[o + 3] / 100))
         }
@@ -265,7 +329,11 @@ public final class Developer: @unchecked Sendable {
     /// Entwicklung einer Aufnahme der Serie samt ihrer Ebenen.
     public func develop(_ img: DecodedImage, _ s: DevelopSettings, frame f: Frame, _ cb: MTLCommandBuffer) -> MTLTexture {
         let t = develop(img, s, f.adjust, cb)
-        if f.adjustments.contains(where: \.visible) { Self.frameLayers?(cb, t, f, img) }
+        if f.adjustments.contains(where: \.visible) {
+            var f = f
+            f.adjustments = f.adjustments.stamped(process: s.process ?? 1, reserve: img.reserve)
+            Self.frameLayers?(cb, t, f, img)
+        }
         return t
     }
 
@@ -275,7 +343,13 @@ public final class Developer: @unchecked Sendable {
                         view: DevelopOutput = .image, into out: MTLTexture? = nil, _ cb: MTLCommandBuffer) -> MTLTexture {
         let dst = out ?? ctx.makeTexture(img.width, img.height)
         let p = Self.gpuParams(s, a, scale: img.scale, view: view)
-        ctx.dispatch(cb, "develop", [img.texture, img.pyramid[img.toneLevel], img.pyramid[img.clarityLevel], dst]) {
+        guard s.isLegacy else {
+            encodeDevelop2(img, p, into: dst, cb)
+            return dst
+        }
+        var pyr = (img.pyramid, img.toneLevel, img.clarityLevel)
+        if img.pyramid.isEmpty { pyr = luminancePyramid(img.texture, cb) }
+        ctx.dispatch(cb, "develop", [img.texture, pyr.0[pyr.1], pyr.0[pyr.2], dst]) {
             $0.set(p, 0)
         }
         return dst
@@ -311,74 +385,82 @@ public final class Developer: @unchecked Sendable {
     /// der Basis ausgefressen sind, Zeichnung behalten – genau dafür wurde die Aufnahme gemacht.
     /// Beide Bilder sollten ungefähr deckungsgleich sein (Stativ).
     public func match(_ other: DecodedImage, to base: DecodedImage, settings s: DevelopSettings,
-                      baseAdjust: FrameAdjust, keepHighlights: Bool) -> FrameAdjust {
+                      baseAdjust: FrameAdjust, keepHighlights: Bool, current: FrameAdjust = FrameAdjust()) -> FrameAdjust {
         let b = luminanceSample(base, s, baseAdjust)
-        var adj = FrameAdjust()
-        let o0 = luminanceSample(other, s, adj)
+        // Weiß und Schwarz setzt nur die Hand: behalten und beim Messen mitrechnen.
+        var kept = FrameAdjust()
+        kept.whites = current.whites; kept.blacks = current.blacks
+        var adj = kept
+        let sample = { (a: FrameAdjust) in self.luminanceSample(other, s, a) }
+        let o0 = sample(adj)
         guard b.count == o0.count else { return adj }
         var o = o0
-        // 1. Belichtung: Median der log-Verhältnisse über Pixel, die in beiden weder abgesoffen noch ausgefressen sind.
-        // Gemessen wird am entwickelten Bild, und dort wirkt der Regler nicht eins zu eins (Tonwerte, lokaler
-        // Kontrast): nachmessen und nachführen, bis der Rest klein ist.
-        func matchExposure() -> Bool {
-            for _ in 0..<4 {
-                var ratios: [Float] = []
-                for i in b.indices where b[i] > 0.01 && b[i] < 0.8 && o[i] > 0.002 && o[i] < 0.8 {
-                    ratios.append(log2(b[i] / o[i]))
-                }
-                guard ratios.count > 100 else { return false }
-                let rest = Double(median(&ratios))
-                adj.exposure = min(max(adj.exposure + rest, -5), 5)
-                o = luminanceSample(other, s, adj)
-                if abs(rest) < 0.03 { break }
-            }
-            return true
-        }
-        guard matchExposure() else { return FrameAdjust() }
-
-        // 2. Tiefen: Median der dunklen Töne angleichen (Bisektion, Tiefen wirkt monoton). Fast schwarze Stellen
-        // zählen nicht mit: Sie sind in der dunkleren Aufnahme abgesoffen und lassen sich mit keinem Wert einholen.
-        let darkIdx = b.indices.filter { b[$0] > 0.01 && b[$0] < 0.18 }
-        if darkIdx.count > 100 {
-            var target = darkIdx.map { log2(b[$0]) }
-            let tq = median(&target)
-            var lo = -100.0, hi = 100.0
-            for _ in 0..<10 {
-                adj.shadows = (lo + hi) / 2
-                o = luminanceSample(other, s, adj)
-                var v = darkIdx.map { log2(max(o[$0], 1e-6)) }
-                if median(&v) < tq { lo = adj.shadows } else { hi = adj.shadows }
-            }
-            adj.shadows = ((lo + hi) / 2).rounded()
-            // Am Anschlag: nicht erreichbar, dann lieber gar nicht an den Tiefen drehen.
-            if abs(adj.shadows) >= 99 { adj.shadows = 0 }
-            // Tiefen verschieben auch die Mitten: Belichtung noch einmal nachführen.
-            o = luminanceSample(other, s, adj)
-            _ = matchExposure()
-        }
-
-        // 3. Lichter: Bereiche, die in der Basis ausgefressen sind, unter 0,9 halten.
-        if keepHighlights {
-            // Nur dort, wo die andere Aufnahme selbst noch Zeichnung hat (die Sonne bleibt ausgefressen).
-            let clipped = b.indices.filter { b[$0] >= 0.9 && o0[$0] < 0.85 }
-            if clipped.count > 50 {
-                var lo = -100.0, hi = 0.0
-                adj.highlights = 0
-                var o = luminanceSample(other, s, adj)
-                var v = clipped.map { o[$0] }
-                if quantile(&v, 0.98) > 0.9 {
-                    for _ in 0..<8 {
-                        adj.highlights = (lo + hi) / 2
-                        o = luminanceSample(other, s, adj)
-                        v = clipped.map { o[$0] }
-                        if quantile(&v, 0.98) > 0.9 { hi = adj.highlights } else { lo = adj.highlights }
-                    }
-                    adj.highlights = lo.rounded()
-                }
-            }
-        }
+        // 1. Belichtung, 2. Tiefen, 3. Lichter.
+        guard matchExposure(&adj, &o, to: b, sample) else { return kept }
+        matchShadows(&adj, &o, to: b, sample)
+        if keepHighlights { limitHighlights(&adj, b, o0, sample) }
         adj.exposure = (adj.exposure * 100).rounded() / 100
         return adj
+    }
+
+    /// Belichtung: Median der log-Verhältnisse über Pixel, die in beiden weder abgesoffen noch ausgefressen sind.
+    /// Gemessen wird am entwickelten Bild, und dort wirkt der Regler nicht eins zu eins (Tonwerte, lokaler Kontrast):
+    /// nachmessen und nachführen, bis der Rest klein ist. false, wenn zu wenig vergleichbare Pixel da sind.
+    private func matchExposure(_ adj: inout FrameAdjust, _ o: inout [Float], to b: [Float],
+                               _ sample: (FrameAdjust) -> [Float]) -> Bool {
+        for _ in 0..<4 {
+            var ratios: [Float] = []
+            for i in b.indices where b[i] > 0.01 && b[i] < 0.8 && o[i] > 0.002 && o[i] < 0.8 {
+                ratios.append(log2(b[i] / o[i]))
+            }
+            guard ratios.count > 100 else { return false }
+            let rest = Double(median(&ratios))
+            adj.exposure = min(max(adj.exposure + rest, -5), 5)
+            o = sample(adj)
+            if abs(rest) < 0.03 { break }
+        }
+        return true
+    }
+
+    /// Tiefen: Median der dunklen Töne angleichen (Bisektion, Tiefen wirkt monoton). Fast schwarze Stellen zählen nicht
+    /// mit: Sie sind in der dunkleren Aufnahme abgesoffen und lassen sich mit keinem Wert einholen.
+    private func matchShadows(_ adj: inout FrameAdjust, _ o: inout [Float], to b: [Float], _ sample: (FrameAdjust) -> [Float]) {
+        let darkIdx = b.indices.filter { b[$0] > 0.01 && b[$0] < 0.18 }
+        guard darkIdx.count > 100 else { return }
+        var target = darkIdx.map { log2(b[$0]) }
+        let tq = median(&target)
+        var lo = -100.0, hi = 100.0
+        for _ in 0..<10 {
+            adj.shadows = (lo + hi) / 2
+            o = sample(adj)
+            var v = darkIdx.map { log2(max(o[$0], 1e-6)) }
+            if median(&v) < tq { lo = adj.shadows } else { hi = adj.shadows }
+        }
+        adj.shadows = ((lo + hi) / 2).rounded()
+        // Am Anschlag: nicht erreichbar, dann lieber gar nicht an den Tiefen drehen.
+        if abs(adj.shadows) >= 99 { adj.shadows = 0 }
+        // Tiefen verschieben auch die Mitten: Belichtung noch einmal nachführen.
+        o = sample(adj)
+        _ = matchExposure(&adj, &o, to: b, sample)
+    }
+
+    /// Lichter: Bereiche, die in der Basis ausgefressen sind, unter 0,9 halten.
+    private func limitHighlights(_ adj: inout FrameAdjust, _ b: [Float], _ o0: [Float], _ sample: (FrameAdjust) -> [Float]) {
+        // Nur dort, wo die andere Aufnahme selbst noch Zeichnung hat (die Sonne bleibt ausgefressen).
+        let clipped = b.indices.filter { b[$0] >= 0.9 && o0[$0] < 0.85 }
+        guard clipped.count > 50 else { return }
+        var lo = -100.0, hi = 0.0
+        adj.highlights = 0
+        var o = sample(adj)
+        var v = clipped.map { o[$0] }
+        guard quantile(&v, 0.98) > 0.9 else { return }
+        for _ in 0..<8 {
+            adj.highlights = (lo + hi) / 2
+            o = sample(adj)
+            v = clipped.map { o[$0] }
+            if quantile(&v, 0.98) > 0.9 { hi = adj.highlights } else { lo = adj.highlights }
+        }
+        adj.highlights = lo.rounded()
     }
 
     func median(_ v: inout [Float]) -> Float { quantile(&v, 0.5) }

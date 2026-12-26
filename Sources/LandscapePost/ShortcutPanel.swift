@@ -75,14 +75,18 @@ final class ShortcutPanel: NSObject, NSWindowDelegate {
         // Das Suchfeld gibt den Fokus ab; klickt man wieder hinein, endet die Aufnahme (`ShortcutsView`).
         panel?.makeFirstResponder(nil)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
+            let isKey = e.type == .keyDown
             MainActor.assumeIsolated {
                 let me = ShortcutPanel.shared
                 // Alle Tasten gehören jetzt der Aufnahme, auch ⌘-Kürzel der Menüleiste.
-                if e.type == .keyDown { me.pressed(e); return nil }
-                // Klick ins Bild oder in ein anderes Fenster: Man arbeitet weiter, die nächste Taste gilt wieder dort.
-                if e.window !== me.panel { me.cancelRecording() }
-                return e
+                if isKey {
+                    me.pressed(e)
+                } else if e.window !== me.panel {
+                    // Klick ins Bild oder in ein anderes Fenster: Man arbeitet weiter, die nächste Taste gilt wieder dort.
+                    me.cancelRecording()
+                }
             }
+            return isKey ? nil : e
         }
         resign = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { ShortcutPanel.shared.cancelRecording() }
@@ -273,7 +277,11 @@ struct ShortcutsView: View {
     private var fixedKeys: [(String, String)] {
         var out: [(String, String)] = []
         if showAll || station == .library {
-            out += [(tr("Leertaste oder ↩"), tr("Zwischen Raster und Einzelbild wechseln")),
+            out += [(tr("Leertaste, ↩"), tr("Zwischen Raster und Einzelbild wechseln")),
+                    ("E · C · N", tr("Einzelbild, Vergleich, Übersicht")),
+                    ("F · J · S", tr("Filmstreifen, Raster-Dichte, Stapel")),
+                    ("⇥", tr("Seitenleiste und Inspektor")),
+                    ("B · L", tr("Zielsammlung, Farbetikett Lila")),
                     ("⌫", tr("In Papierkorb legen bzw. von Karte löschen"))]
         }
         if showAll || [.develop, .light].contains(station) {
@@ -282,7 +290,7 @@ struct ShortcutsView: View {
                     (tr("↩ oder Esc"), tr("Zuschnitt beenden"))]
         }
         if showAll || station == .combine {
-            out += [(tr("Pfeiltasten"), tr("Ebene verschieben (⇧ 10 px, ⌥ ¼ px)"))]
+            out += [(tr("Pfeiltasten"), tr("Mit Verschieben-Werkzeug oder beim Ausrichten: Ebene verschieben (⇧ 10 px, ⌥ ¼ px), sonst blättern"))]
         }
         if showAll || [.develop, .combine, .light].contains(station) {
             out += [(tr("Rechtsklick + Zug"), tr("↔ Pinselgröße · ↕ Härte direkt im Bild")),

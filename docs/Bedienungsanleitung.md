@@ -1,11 +1,11 @@
 # Landscape Post – Bedienungsanleitung
 
-Stand: 22.12.2026 · In der App: Menü *Hilfe* (⌘?), dort auch „Hilfe zu“ der gerade offenen Station.
+Stand: 24.12.2026 · In der App: Menü *Hilfe* (⌘?), dort auch „Hilfe zu“ der gerade offenen Station.
 
-Landscape Post ersetzt den klassischen Ablauf aus Sichten, RAW-Entwicklung und Ebenenbearbeitung in getrennten Programmen durch **ein Projekt
-pro Bild**. Ein Projekt enthält die Aufnahmen einer Serie, ihre Entwicklung, die Ebenen mit Masken und die
-Ebenen für Licht und Farbe. Bis zum Export bleibt alles änderbar: Wer am Ende merkt, dass eine Fokusaufnahme
-zu dunkel ist, ändert das in „Entwickeln“, und das fertige Bild rechnet sich neu.
+Landscape Post ersetzt den klassischen Ablauf aus Sichten, RAW-Entwicklung und Ebenenbearbeitung in getrennten Programmen
+durch **eine Variante pro Bild**. Eine Variante enthält die Aufnahmen einer Serie (oder eine einzelne Aufnahme), ihre Entwicklung, die
+Ebenen mit Masken und die Ebenen für Licht und Farbe. Bis zum Export bleibt alles änderbar: Wer am Ende merkt, dass
+eine Fokusaufnahme zu dunkel ist, ändert das in „Entwickeln“, und das fertige Bild rechnet sich neu.
 
 Die App führt durch die **Stationen** eines **Ablaufs**. Man wechselt mit ⌘1, ⌘2 … oder über das Menü *Station*
 und kann jederzeit zurückspringen. Jede Variante hat ihren Ablauf (Symbol links neben den Stationen oder Menü
@@ -13,8 +13,8 @@ und kann jederzeit zurückspringen. Jede Variante hat ihren Ablauf (Symbol links
 
 - **Landschaft** – alle fünf Stationen (unten), für Serien: Fokus, Belichtung, Wellen, Panorama.
 - **Einzelbild** – nur *1 Sichten → 2 Entwickeln → 3 Export*. **Doppelklick auf ein Bild in Sichten** öffnet es
-  so direkt in Entwickeln; gibt es dafür schon eine Einzelbild-Variante, geht diese auf. Ebenen & Masken,
-  Farbbalance, Kurve und Tonwerte gibt es auch hier, Zuschnitt und Export ohne Kombinieren.
+  in Entwickeln (siehe [Öffnen](#bilder-und-varianten-öffnen)). Ebenen & Masken, Farbbalance, Kurve und Tonwerte
+  gibt es auch hier, Zuschnitt und Export ohne Kombinieren.
 - Später: **Makro**.
 
 ```
@@ -23,6 +23,19 @@ und kann jederzeit zurückspringen. Jede Variante hat ihren Ablauf (Symbol links
  Sterne        für alle,          Fokus-Stack,      Farbe, D&B, Glow,   Schärfen,
                angleichen         Stapel, Panorama  Reparatur           Formate
 ```
+
+**Titelleiste**, in jeder Station gleich:
+
+- **Varianten-Umschalter** (links neben den Stationen): Name der offenen Variante, bei einem noch nicht gespeicherten
+  Bild mit dem Zusatz *Entwurf*. Sein Menü nennt die *Fassungen dieses Bildes* (andere Varianten mit denselben
+  Aufnahmen), *Zurück zu „…“* (die zuletzt offene), *Neue Variante (von vorn)*, *Duplizieren (jetziger Stand)*,
+  *Umbenennen …*, *In den Papierkorb …* (beim Entwurf *Entwurf verwerfen*) und *Alle Varianten …*.
+- **Stationsleiste** mit Zeichen hinter dem Namen: **✓** hier wurde etwas bearbeitet, **◦** braucht Aufmerksamkeit
+  (Serie noch nicht aufgebaut), ohne Zeichen offen. ✓ heißt nicht „geprüft“. Beim Export gilt ✓ nur bis zur nächsten
+  Änderung und nur bis zum Beenden der App.
+- **Weiter-Knopf** (ganz rechts) mit dem nächsten Schritt: in Sichten *Entwickeln*, *Variante erstellen* bzw.
+  *Öffnen: Name*; danach *Weiter: Kombinieren*, *Ebenen aufbauen*, *Weiter: Licht & Farbe*, *Weiter: Export* (beim
+  Einzelbild direkt von Entwickeln). Nach dem Export heißt er *Nächstes Bild* bzw. *Zurück zu Sichten*.
 
 ---
 
@@ -36,7 +49,7 @@ und kann jederzeit zurückspringen. Jede Variante hat ihren Ablauf (Symbol links
 6. [Station 3 – Kombinieren](#6-station-3--kombinieren)
 7. [Station 4 – Licht & Farbe](#7-station-4--licht--farbe)
 8. [Station 5 – Export](#8-station-5--export)
-9. [Projekte sichern und Rückgängig](#9-projekte-sichern-und-rückgängig)
+9. [Varianten sichern und Rückgängig](#9-varianten-sichern-und-rückgängig)
 10. [Alle Tastenkürzel](#10-alle-tastenkürzel)
 11. [Grenzen und Tipps](#11-grenzen-und-tipps)
 
@@ -48,18 +61,18 @@ Beispiel: eine Fokusreihe vom Stativ mit einer dunkleren Aufnahme für den Himme
 
 1. **Karte sichten** (⇧⌘K): Karte einstecken, mit Leertaste ins Einzelbild, mit 1–5 bewerten. Nach jeder
    Ziffer kommt das nächste Bild. 1 Stern heißt „nicht importieren“.
-   **Importieren** (⇧⌘I oder der Knopf oben): *Neue Session*, Event und
-   Ort in der Metadatenvorlage eintragen. Die App legt die Session an, z. B. `Foto-050_2026-10-17_Drei Zinnen`,
+   **Importieren** (⇧⌘I oder der Knopf oben): *Neue Session*, Event eintragen,
+   den Ort unter *Weitere Optionen* in den Metadaten. Die App legt die Session an, z. B. `Foto-050_2026-10-17_Drei Zinnen`,
    und kopiert die RAWs umbenannt direkt nach `Capture/`. Die Karte bleibt unverändert.
 2. Wer lieber zuerst eine leere Session anlegt: **Neue Session** (⌘N), dann importieren in diese Session.
 3. **Sichten** (⌘1): Die App fasst zusammengehörige Aufnahmen zu Serien zusammen, etwa „Fokusreihe · 6“.
    Mit den Pfeiltasten durchgehen, mit Leertaste groß ansehen und mit 1–5 Sterne vergeben.
-   Bei der passenden Serie oben **„Projekt erstellen“** klicken.
+   Bei der passenden Serie oben **„Variante erstellen“** klicken.
 4. **Entwickeln** (⌘2): Die Vorgabe „Standard“ ist schon gesetzt. Belichtung, Lichter und Tiefen für die
-   ganze Serie einstellen. Dann in der linken Leiste die Rollen prüfen (Rechtsklick › Rolle) und
+   ganze Serie einstellen. Dann in der Serienleiste über dem Bild die Rollen prüfen und
    **„Alle an Basis angleichen“** drücken.
 5. **Kombinieren** (⌘3): Die Station zeigt, was mit den Rollen passieren wird; **„Ebenen aufbauen“**. Die App
-   richtet die Aufnahmen aus, sortiert die Fokusreihe und berechnet Masken. Danach links **Nächste Schritte**
+   richtet die Aufnahmen aus, sortiert die Fokusreihe und berechnet Masken. Danach **Nächste Schritte**
    abarbeiten (z. B. Welle einmalen, Fokusmasken mit M prüfen), mit Y das Ergebnis mit der Basis vergleichen.
 6. **Licht & Farbe** (⌘4): Rechts unter **Ebenen & Masken** eine Ebene wählen oder anlegen (Radial T,
    Verlauf L oder Pinsel B direkt im Bild legt eine an). Die Regler darunter wirken dann nur in deren Maske.
@@ -68,7 +81,7 @@ Beispiel: eine Fokusreihe vom Stativ mit einer dunkleren Aufnahme für den Himme
    zeigt die Ansicht nur noch den Ausschnitt.
 7. **Export** (⌘5): Die Vorschau zeigt den Zuschnitt aus Licht & Farbe; ohne Zuschnitt sitzt er automatisch auf
    dem gültigen Bereich. Rezepte anhaken (z. B. *TIFF 16 Bit* und *Web*), bei Bedarf einen Unterordner für
-   diesen Durchgang eintragen und **„In Ausgabe exportieren“** (⌘E). Die Dateien landen in `Output/`;
+   diesen Durchgang eintragen und **„Exportieren“** (⌘E). Die Dateien landen in `Output/`;
    **Im Finder zeigen** (⇧⌘R) öffnet sie.
 8. **Sichern**: Varianten werden von selbst gesichert, als `Variants/NAME.landscape` in der Session.
 
@@ -87,11 +100,21 @@ Diese Bedienung gilt in den Stationen 2 bis 5.
 | Radialfilter drehen | Knopf am Stiel über der Ellipse ziehen oder Trackpad mit zwei Fingern drehen (Station 4) |
 
 **Aufbau aller Stationen:** in der Mitte das Bild, **rechts die Werkzeuge** (Inspektor), links nur, was navigiert
-(Ordner in Sichten, Serie in Entwickeln). Das gilt einheitlich in allen fünf Stationen. Wer die Werkzeuge lieber links
+(Ordner in Sichten). Bei einer Serie steht in Entwickeln über dem Bild die Serienleiste. Das gilt einheitlich in allen fünf Stationen. Wer die Werkzeuge lieber links
 hat, schaltet **Darstellung → Werkzeuge links** ein: Alle Stationen werden gespiegelt, auch Sichten.
 Über dem Bild steht in jeder Station dieselbe **Werkzeugleiste**: ganz außen die Schalter für die linke und rechte
 Spalte (⌥⌘L, ⌥⌘R), links die Werkzeuge im Bild (Hand, Pinsel …), rechts Ansicht, Rückgängig und die Hauptaktion der
-Station (in Kombinieren *Aufbauen*). Per Rechtsklick lässt sie sich in jeder Bearbeitungsstation anpassen.
+Station (in Kombinieren *Aufbauen*), dazu in den Stationen 2 bis 5 die [Statuspunkte](#statuspunkte). Per Rechtsklick lässt sie sich in jeder Bearbeitungsstation anpassen. Wird das
+Fenster zu schmal, wandern selten gebrauchte Einträge ins Menü **››**. Unter dem Bild stehen in den Stationen 2 bis 5
+die Zoomknöpfe (*Einpassen*, 50 / 100 / 200 %).
+
+#### Statuspunkte
+
+Drei Punkte in der Werkzeugleiste halten fest, wie weit man mit der offenen Variante ist: **Fertig** (grün, **8**),
+**In Bearbeitung** (gelb, **7**), **Ausgeschieden** (rot, **6**). Sie setzen das Farbetikett aller Aufnahmen der Variante
+(wie in Sichten, im XMP), ein zweiter Klick nimmt es wieder weg. Sie stehen in Entwickeln, Kombinieren, Licht & Farbe
+und Export; im Export nur, wenn die offene Variante mit exportiert wird. Eine früher selbst zusammengestellte Leiste
+in Kombinieren bzw. Export bekommt sie einmal dazu.
 
 **Elemente ein- und ausschalten:** Im Menü **Darstellung** und im Knopf *Ansicht anpassen* rechts in der Werkzeugleiste stehen
 Werkzeugleiste, linke und rechte Spalte, Histogramm, Filmstreifen und Galerie zum An- und Abhaken. Ist die
@@ -119,7 +142,7 @@ die Kopfzeile klappt eine Sektion auf oder zu; die App merkt sich das. In der Ko
 Sektion, etwa ↺ zum Zurücksetzen, und ⓘ mit einer Erklärung beim Darüberfahren.
 
 Die meisten Knöpfe und Schalter zeigen nur ein **Symbol**. Hält man die Maus darüber, erscheint der Name. Die
-Namen in dieser Anleitung (z. B. „Fein ausrichten“, „Horizont ausrichten“, „Luminanz erhalten“) sind diese Tooltips.
+Namen in dieser Anleitung (z. B. „Fein ausrichten“, „Gerade ausrichten“, „Luminanz erhalten“) sind diese Tooltips.
 Eingeschaltete Schalter sind blau hinterlegt.
 
 **Regler** bedienen:
@@ -129,20 +152,23 @@ Eingeschaltete Schalter sind blau hinterlegt.
 | Wert ändern | Knopf ziehen; ein Klick auf die Spur springt dorthin |
 | Fein einstellen | beim Ziehen ⌥ halten (zehnmal feiner) |
 | Wert eintippen | auf die Zahl rechts klicken, Wert eingeben (Komma oder Punkt), ↩; Esc bricht ab |
-| Zurücksetzen | Doppelklick auf den Namen oder den Knopf |
+| Zurücksetzen | Doppelklick auf den Namen oder den Knopf; er geht auf den Startwert zurück (auf dem Hintergrund der Wert einer neuen Variante) |
 
 Bei Reglern um null zeigt eine Mittelmarke den Nullpunkt, ein heller Balken die Abweichung. Temperatur, Tönung,
 Dynamik, Sättigung, HSL und Farbbalance zeigen in der Spur die Farbe, in die der Regler verschiebt.
 
 Einstellungen des Pinsels (Größe, Härte, Deckkraft) öffnet der Knopf mit der Anzeige „… px · … %“ in der
-Symbolleiste. Dort gibt es auch Schnellwahlen wie *Hart (Fokus)* und *Weich (Himmel)*.
+Symbolleiste: Größe und Deckkraft; das Symbol davor zeigt die Härte (weicher oder harter Rand). Dort gibt es auch Schnellwahlen wie *Hart (Fokus)* und *Weich (Himmel)*.
 
 Die Vorschau rechnet mit einer **Arbeitsauflösung** (je nach Mac bis 4096 px an der langen Seite). Der Export
 verwendet immer die volle Auflösung.
 
-**Sprache:** *Landscape Post → Einstellungen …* (⌘,) wählt die Sprache: *Wie das System*, *Deutsch* oder *English*. Sie gilt
+**Einstellungen** (*Landscape Post → Einstellungen …*, ⌘,): die Sprache und *Vor dem Kopieren in die Session fragen*
+(siehe [Öffnen](#bilder-und-varianten-öffnen)).
+
+**Sprache:** *Wie das System*, *Deutsch* oder *English*. Sie gilt
 nach einem Neustart; der Knopf *Jetzt neu starten* sichert offene Varianten und öffnet die App wieder. Selbst vergebene
-Namen und Namen in vorhandenen Projekten bleiben, wie sie sind. Platzhalter wie `{datum}` heißen in jeder Sprache gleich.
+Namen und Namen in vorhandenen Varianten bleiben, wie sie sind. Platzhalter wie `{datum}` heißen in jeder Sprache gleich.
 
 ---
 
@@ -155,7 +181,7 @@ Dolomiten 2026-10/
 ├── Dolomiten 2026-10.lpsession   Steuerdatei (Alben, Favoriten, Benennung)
 ├── Capture/                      RAWs, direkt oder in Unterordnern
 ├── Selects/                      die besten Aufnahmen (⌘J)
-├── Variants/                     Projekte (.landscape)
+├── Variants/                     Varianten (.landscape)
 ├── Output/                       fertige Bilder
 └── Trash/                        Papierkorb der Session
 ```
@@ -192,7 +218,12 @@ von `DCIM`, dazu eine Leiste oben:
 - Bewertete Bilder unter der Import-Grenze sind abgeblendet. Unbewertete bleiben hell, kommen aber bei
   *ab 2 ★* nicht mit.
 - RAW und JPEG desselben Bilds teilen sich die Sterne.
-- Ein Doppelklick zeigt das Einzelbild (auf der Karte gibt es nichts zu bearbeiten).
+- Ein Doppelklick zeigt das Einzelbild (auf der Karte gibt es nichts zu bearbeiten). Umbenennen und Verschieben
+  sind gesperrt; ⌫ bzw. *Von Karte löschen …* löscht nach Rückfrage.
+- **Löschen:** Auf der Karte (unter `DCIM`) endgültig. In einem gewöhnlichen Ordner, den man wie eine Karte
+  sichtet, heißt der Befehl *In den Papierkorb …*; die Dateien lassen sich im Papierkorb von macOS
+  wiederherstellen. Lässt sich eine Datei nicht löschen, bleibt sie in der Ansicht und die Statuszeile nennt den
+  Grund. Ein Sidecar, das RAW und JPEG gemeinsam nutzen (`NAME.xmp`), bleibt, solange eines der beiden noch da ist.
 - **Schon importierte Bilder** tragen ein grünes Häkchen und zählen beim nächsten Import nicht mit (*Nur
   neue*). Die App merkt sich jede Kopie, auch wenn sie umbenannt wurde. Löscht man die Kopie, gilt das Bild
   wieder als neu.
@@ -202,25 +233,34 @@ von `DCIM`, dazu eine Leiste oben:
 ### Importieren (⇧⌘I)
 
 Der Import geht aus jedem Fenster, auch ohne offene Session.
+Oben steht die Quelle, links das Raster mit den Aufnahmen, rechts *Wohin*, *Was*, die *Vorschau* und *Weitere
+Optionen*. Im Raster ersetzt, ergänzt, zieht ab oder kehrt das Menü **Auswählen** die Auswahl um (⌘A: nur die
+angezeigten).
 
 | Feld | Bedeutung |
 |---|---|
 | Quelle | Karte (wird vorgeschlagen, wenn eine mit `DCIM` steckt) oder Ordner; Unterordner werden mit durchsucht |
-| Sterne | *Alle* oder *ab n ★*. Ab 2 ★ bleiben 1-Stern- und unbewertete Bilder auf der Karte. Gelesen wird das XMP neben der RAW, sonst die Bewertung aus der Kamera. |
-| Dateien | Alle, nur RAW oder nur JPEG/TIFF/HEIF |
-| Importieren in | **Neue Session** oder die offene Session |
-| Primärziel | Ordner, in dem neue Sessions entstehen. Die App merkt es sich. Ohne Primärziel lässt sich nicht importieren. |
-| Session-Name | Vorlage, z. B. `Foto-{iseq}_{datesortdash}_{event}` → `Foto-050_2026-10-03_Gruenfink`. Das Datum ist das der ersten Aufnahme. Gibt es den Ordner schon, kommt `_2` dazu. |
+| Importieren in | **Neue Session** oder die offene Session. Solange noch kein Zielordner festgelegt ist, ist die offene Session vorgewählt. |
+| Event | Wort für den Session-Namen (neue Session, wenn der Name `{event}` enthält) |
+| Sessions | *Eine für alles* oder *Eine je Tag* (wenn der Name den Tag enthält) |
+| Ablegen in | Zielordner, in dem neue Sessions entstehen. Die App merkt ihn sich. Beim ersten Mal wird der Ordner *Bilder* vorgeschlagen (*Übernehmen*); ohne Zielordner lässt sich keine neue Session importieren. |
+| Unterordner in Capture (nur offene Session) | leer = direkt in `Capture/` |
+| Sterne | welche Bewertungen mitkommen, z. B. ab 2 ★: 1-Stern- und unbewertete Bilder bleiben auf der Karte. **Hat die Quelle keine Sterne, startet der Import mit allen.** Gelesen wird das XMP neben der RAW, sonst die Bewertung aus der Kamera. |
+| Dateityp | Alle, nur RAW oder nur JPEG/TIFF/HEIF |
+| Nur neue | Überspringt, was schon einmal importiert wurde (auch umbenannt); verbraucht keine Nummern |
+
+Unter **Weitere Optionen**:
+
+| Feld | Bedeutung |
+|---|---|
+| Name der Session | Vorlage, z. B. `Foto-{iseq}_{datesortdash}_{event}` → `Foto-050_2026-10-03_Gruenfink`. Das Datum ist das der ersten Aufnahme. Gibt es den Ordner schon, kommt `_2` dazu. |
 | Nächste Importnummer | Wert von `{iseq}`, zählt nach jedem Import in eine neue Session um 1 weiter |
 | Umbenennen / Name | z. B. `Foto_{event}_{datesortdash}_{seqn}` → `Foto_Gruenfink_2026-10-03_0030.DNG` |
 | Nächste Nummer | Wert von `{seqn}`, läuft über alle Importe weiter. Führende Nullen legen die Stellen fest (`0030`). RAW und JPEG desselben Bilds bekommen dieselbe Nummer. |
 | Umlaute ersetzen | ü → ue usw., nur in Ordner- und Dateinamen |
 | Metadatenvorlage | Event, Stichwörter, Beschreibung, Ort, Stadt, Region, Land, Ländercode, Fotograf, Copyright. Nur angehakte Felder werden ins XMP geschrieben; ▼ zeigt die zuletzt benutzten Werte. *Sichern …* / *Laden …* für benannte Vorlagen. |
-| Nur neue | Überspringt, was schon einmal importiert wurde (auch umbenannt); verbraucht keine Nummern |
+| Zweite Kopie | Legt dieselbe Session ein zweites Mal an, z. B. auf der externen SSD |
 | Karte danach auswerfen | Nur bei einer Karte als Quelle; wirft sie aus, wenn alles kopiert ist |
-| Sekundärziel | Legt dieselbe Session ein zweites Mal an, z. B. auf der externen SSD |
-| Unterordner (nur offene Session) | leer = direkt in `Capture/` |
-| Bereits importierte überspringen (nur offene Session) | Gleicher Name und gleiche Größe im Ziel → wird nicht noch einmal kopiert |
 
 Die Vorschau zeigt Anzahl, Datenmenge, den Session-Namen, den ersten und letzten Dateinamen und warnt bei
 leeren Feldern (z. B. `{event}` ohne Event: das Feld fällt samt Trenner weg). Die Zähler zählen erst weiter,
@@ -254,76 +294,150 @@ und Kleinschreibung zählt nicht:
 
 ### Seitenleiste in Station 1
 
-- **Aufnahmen, Auswahl, Projekte, Ausgabe, Papierkorb**: die Ordner der Session. Ein Klick zeigt deren Bilder.
-- **Alben**: virtuelle Sammlungen. Bilder werden darin nur verknüpft, nicht verschoben, und ein Bild kann in
-  mehreren Alben liegen. Neues Album aus der Auswahl: ⇧⌘N.
-- **Intelligente Alben**: gespeicherte Suchen, z. B. „≥ 4 ★“, „Grün“, „Abgelehnt“ (⌥⌘N). Die Vorlage „Standard“
-  bringt *Picks 4+*, *Grün*, *Gelb – vielleicht* und *Abgelehnt* mit.
-- **Favoriten**: weitere Ordner, auch außerhalb der Session, z. B. `~/Pictures/Kamera-Import`.
-- **Serien**: die erkannten Serien des gezeigten Ordners. Ein Klick wählt alle Aufnahmen der Serie aus.
+- **Varianten**: die [Übersicht](#bilder-und-varianten-öffnen) aller Varianten der Session.
+- **Session** und **Session-Ordner** (*Aufnahmeordner*, *Beste* = `Selects/`, *Ausgabeordner*, *Papierkorb*,
+  ggf. *Videos*). Über *Session* wechselt man zu zuletzt geöffneten Sessions.
+- **Alben**: intelligente Alben als gespeicherte Suchen, z. B. *Picks 4+*, *Grün*, *Abgelehnt*. Rechtsklick ›
+  *Bearbeiten …* ändert eines, neu geht es mit ⌥⌘N.
+- **Favoriten**: weitere Ordner, auch außerhalb der Session.
+- **Sammlungen**: virtuelle Sammlungen. Bilder werden darin nur verknüpft, nicht verschoben. Aus der Auswahl: ⇧⌘N.
+- **Ordner**: alle Laufwerke und Ordner des Macs.
+- **Filter** und **Schlüsselwörter** (unten, zugeklappt).
+- Beim Sichten einer Karte steht oben die Karte mit ihren Ordnern und Zählern.
+
+Die Seitenleiste lässt sich mit I oder dem Knopf links in der Werkzeugleiste ausblenden.
 
 ### Dateien bewegen
 
 | Befehl | Taste / Ort |
 |---|---|
-| Nach *Auswahl* (Selects) verschieben | ⌘J |
-| In den Session-Papierkorb | ⌘⌫ |
+| Nach *Beste* (`Selects/`) verschieben | ⌘J |
+| In den Session-Papierkorb | ⌫ oder ⌘⌫ |
 | Aus dem Papierkorb wiederherstellen (an den alten Ort) | Menü *Session* oder Rechtsklick im Papierkorb |
 | Papierkorb leeren (Dateien gehen in den Papierkorb von macOS) | Rechtsklick auf *Papierkorb* |
-| In einen anderen Ordner, zu einem Album | Rechtsklick auf das Bild |
-| Ordner als Capture-, Auswahl- oder Ausgabe-Ordner festlegen, Unterordner anlegen | Rechtsklick auf den Ordner |
+| In einen anderen Ordner | Rechtsklick › *Verschieben nach …* oder Bild auf den Ordner ziehen |
+| Zu einer Sammlung | Rechtsklick oder Bild auf die Sammlung ziehen |
+| Ordner als Aufnahme-, Auswahl- oder Ausgabeordner festlegen | Rechtsklick auf den Ordner |
 | Neu einlesen nach Änderungen im Finder | ⌘R |
 
-XMP-Dateien wandern beim Verschieben mit. Alben und Projekte finden verschobene RAWs wieder.
-Dateibewegungen lassen sich **nicht** mit ⌘Z rückgängig machen. Dafür ist der Papierkorb da.
+XMP-Dateien wandern beim Verschieben mit. Alben und Varianten finden verschobene RAWs wieder.
+In Station 1 macht ⌘Z Bewertungen, Verschieben, Umbenennen und den Session-Papierkorb rückgängig (⇧⌘Z wiederholt).
 
 ---
 
 ## 4. Station 1 – Sichten
 
+Station 1 benutzt die Sichten-Oberfläche von **Photo_sort**, ergänzt um Varianten und den Kartenimport.
+
+### Fenster
+
+- **Werkzeugleiste:** Seitenleiste ein/aus, zurück/vor, die vier Ansichten, Suche nach dem Dateinamen, Größe der
+  Vorschaubilder, Inspektor ein/aus.
+- **Tabs:** Jeder Tab zeigt eine Quelle (Ordner, Album, Sammlung) mit eigenem Filter. **+** öffnet einen weiteren.
+- **Filterleiste:** Serien-Gruppierung, abgelehnte, 0 und 1–5 Sterne (einzeln zuschaltbar), Farbetiketten und „ohne
+  Etikett“ (⌘-Klick wählt mehrere), Dateityp (auch *Nur Fotos (ohne Videos)*), Sortierung und die **Zeitleiste**, mit der man nach Aufnahmezeit springt.
+- **Inspektor** (rechts): Histogramm, Aufnahmedaten, Sammlungen, Sterne und Etikett, darunter die Kurzdaten,
+  *Schnellbearbeitung* und *Variante aus Auswahl*.
+
+### Ansichten
+
+| Ansicht | Taste | Inhalt |
+|---|---|---|
+| Raster | G | Vorschaubilder, nach Serien in Abschnitten. J wechselt die Dichte (nur Bild, Standard, ausführlich). |
+| Einzelbild (Lupe) | E, Leertaste oder ↩ | ein Bild groß, unten Filmstreifen (F), Sterne, Etikett und Zoom. Z oder Doppelklick = 100 %, ⌘+ / ⌘−. |
+| Vergleich | C | links das fixierte Bild, rechts der Kandidat; ← → blättert den Kandidaten, ⏎ fixiert ihn. Zoom gekoppelt. |
+| Übersicht | N | die ausgewählten Bilder (2 bis 12) nebeneinander; ⌫ nimmt eines heraus, ⏎ übernimmt den Rest als Auswahl. |
+
+**100 %** (Z oder Doppelklick, dann an der geklickten Stelle) zeigt ein Bildpixel je Bildschirmpunkt. Bei RAWs
+erscheint sofort das eingebettete JPEG und kurz danach das entwickelte RAW (Hinweis „RAW“ oben rechts). Zoom und
+Ausschnitt bleiben beim Blättern erhalten, so lässt sich die Schärfe einer Reihe an derselben Stelle prüfen. Im
+Vergleich gilt dasselbe ab dem ersten Vergrößern.
+
+### Serien
+
 Das Raster zeigt die Aufnahmen nach **Serien** gruppiert. Die App erkennt Serien an Aufnahmezeit, Objektiv,
-Brennweite und Bildvergleich und unterscheidet *Fokusreihe*, *Belichtungsreihe*, *Serie / Stapel* und *Einzelbild*.
+Brennweite und Bildvergleich und unterscheidet unter anderem *Fokusreihe*, *Belichtungsreihe*, *Serie / Stapel*,
+*Panorama* und *Einzelbilder*. Der Bildvergleich läuft im Hintergrund, auch in großen Ordnern; auf der
+Speicherkarte zählen nur die Aufnahmedaten. Ein Klick auf die Kopfzeile wählt die ganze Serie; im Menü der
+Kopfzeile ändert man eine falsch erkannte Art.
+
+Belichtungsreihen bleiben auch bei großem Abstand zusammen, etwa ein Sonnenuntergang mit 0 / −3 / +3 Blenden: Verglichen
+wird dann der Bildaufbau statt der Helligkeit. Bei einem Panorama aus Belichtungsreihen bildet jeder Schwenk seine eigene
+Reihe. Fertige Dateien wie *…_HDR.dng* oder *…_Panorama.dng* stehen als Einzelbild daneben.
+
+### Tasten
 
 | Taste | Wirkung |
 |---|---|
 | 1–5 | Sterne, danach zum nächsten Bild |
 | 0 | Sterne entfernen, weiter |
 | X | ablehnen, weiter |
-| 6 / 7 / 8 / 9 | Farbetikett Rot / Gelb / Grün / Blau (springt nicht weiter) |
-| Leertaste oder ↩ | Einzelbild an / aus |
-| Z | im Einzelbild 100 % an / aus (auch Doppelklick ins Bild, dann an der geklickten Stelle); erst JPEG, dann RAW |
-| Esc | 100 % aus, dann Einzelbild aus |
-| Doppelklick | Bild als Einzelbild in Entwickeln öffnen (auf der Karte: Einzelbild zeigen) |
-| ← → | vorige / nächste Aufnahme |
-| ↑ ↓ | eine Zeile (5 Bilder) hoch / runter, im Einzelbild ein Bild |
+| 6 / 7 / 8 / 9 | Farbetikett Rot / Gelb / Grün / Blau |
+| Leertaste oder ↩ | Einzelbild an / aus (Leertaste gedrückt halten: Bild verschieben) |
+| G / E / C / N | Raster bzw. Einzelbild / Einzelbild / Vergleich / Übersicht |
+| Z | im Einzelbild 100 % an / aus (auch Doppelklick ins Bild) |
+| Esc | 100 % aus, dann zurück zum Raster |
+| Doppelklick im Raster | Bild [öffnen](#bilder-und-varianten-öffnen) (Karte und Video: Einzelbild zeigen) |
+| ← → | voriges / nächstes Bild |
+| ↑ ↓ | im Raster eine Zeile, im Einzelbild ein Bild |
 | ⇧ + Pfeiltaste | Auswahl erweitern |
+| I | Seitenleiste (Raster) bzw. Inspektor (Einzelbild) ein und aus |
+| J / S / F | Dichte im Raster / Stapel auf und zu / Filmstreifen |
+| ⇥ | Seitenleiste und Inspektor gemeinsam |
+| + / − | Vorschaubilder größer / kleiner |
+| ⌫ | in den Session-Papierkorb; beim Sichten: nach Rückfrage von der Karte löschen bzw. (Ordner) in den Papierkorb von macOS; in einer Sammlung: daraus entfernen |
+| ⌘Z / ⇧⌘Z | rückgängig / wiederholen |
 
-**Nach Bewertung weiter** (rechts unten, an) springt nach jeder Ziffer zum nächsten Bild.
-Sind mehrere Bilder ausgewählt, bekommen alle die Sterne und die Ansicht bleibt stehen.
-Ist es aus, setzt dieselbe Ziffer ein zweites Mal die Sterne zurück.
+Eigene Belegungen unter [Tastenbelegung](#tastenbelegung-ansehen-und-ändern) gelten auch hier, auch in den
+Kürzelangaben der Menüs.
 
-**Einzelbild:** links der Filmstreifen mit Sternen, in der Mitte das eingebettete JPEG der RAW, unten Sterne,
-Name und „6 von 66“. Die Bilder davor und danach lädt die App vorab, damit der Wechsel sofort geht. 100 %
-zeigt sofort das eingebettete JPEG in voller Größe und kurz danach das entwickelte
-RAW (Hinweis „RAW“ oben links). Ohne gewähltes Bild beginnen die Ziffern beim ersten Bild.
+**Nach Bewertung weiter** (im Inspektor bei *Bewertung*, an) springt nach jeder Bewertung zum nächsten Bild. Sind
+mehrere Bilder ausgewählt, bekommen alle die Sterne. Ist es aus, setzt dieselbe Ziffer ein zweites Mal die Sterne zurück.
 
-Oben in der Seitenleiste filtert **Filter** nach Sternen (≥ 1 ★ … ≥ 5 ★) oder zeigt nur die abgelehnten.
-Rechts stehen ein Histogramm, die Aufnahmedaten (Kamera, Objektiv, Belichtung, Größe, Programm, Fokusmodus,
-Weißabgleich) und die Sterne bzw.
-Etiketten zum Anklicken.
+### Variante anlegen und öffnen
 
-### Projekt anlegen
+Eine **Variante** ist eine Fassung eines Bildes, aus einer Aufnahme (*Einzelbild*) oder mehreren (*Serie*).
 
-- **„Projekt erstellen“** im Kopf einer Serie übernimmt alle Aufnahmen der Serie mit vorgeschlagenen Rollen.
-- **„Projekt aus Auswahl (n)“** rechts unten übernimmt die markierten Aufnahmen, auch aus verschiedenen Serien.
-- **Rechtsklick › „Projekt aus diesem Bild“** legt ein Projekt aus einer einzelnen Aufnahme an.
+- **„Variante erstellen“** im Kopf einer Serie übernimmt alle Aufnahmen der Serie mit vorgeschlagenen Rollen.
+- **„Variante aus Auswahl (n)“** rechts unten übernimmt die markierten Aufnahmen, auch aus verschiedenen Serien.
+- Gibt es aus genau diesen Aufnahmen schon eine Variante, heißt der Knopf **„Öffnen“** (die zuletzt geänderte). Im
+  Menü daneben stehen die übrigen und *Neue Variante*.
 - **Rechtsklick › „Kombinieren (n Aufnahmen)“** legt aus den ausgewählten Aufnahmen (mindestens zwei) gleich eine
   Variante mit der gewählten Verrechnung an: Panorama, Fokus-Stacking, Belichtungsreihe, HDR, Stapel, Momente,
   Milchstraße, Time-Blend oder **„Montage – dieses Bild als Hintergrund“**. Die angeklickte Aufnahme wird die Basis.
   Die App wechselt nach *Kombinieren* und baut die Ebenen sofort auf.
 
 In einer Session bekommt die Variante einen Namen und landet ohne Rückfrage in `Variants/`.
-Die Ansicht *Projekte* in der Seitenleiste listet alle Projekte; ein Doppelklick öffnet eines.
+
+#### Bilder und Varianten öffnen
+
+**Ansehen legt nichts an.** Doppelklick, Rechtsklick › *Öffnen*, Streifen, Pfeiltasten und der Wechsel aus Sichten nach
+Entwickeln oder Export folgen derselben Regel:
+
+1. Gehört das Bild zur offenen Variante, bleibt diese offen.
+2. Sonst öffnet sich die **zuletzt geänderte** Variante, die das Bild enthält.
+3. Gibt es keine, öffnet sich ein **Entwurf** (Einzelbild). Gespeichert wird er erst mit der ersten Änderung; wer
+   nichts ändert, hinterlässt keine Datei.
+
+*Als Einzelbild bearbeiten* (Kontextmenü) wählt ausdrücklich die Einzelbild-Variante bzw. einen Entwurf. Beim Wechsel
+aus Sichten bleibt die offene Variante, solange man dort kein anderes Bild gewählt hat; Kombinieren und Licht & Farbe
+behalten immer die offene Serie.
+
+**Aufnahmen von außerhalb der Session** (Karte, anderer Ordner) werden erst kopiert, wenn man zustimmt: Das Blatt
+*In die Session kopieren?* nennt Anzahl und Zielordner; die Originale bleiben, wo sie sind. **Kopieren und bearbeiten**
+(↩) kopiert und legt die Variante an, **Abbrechen** (Esc) lässt alles, wie es war. Das gilt beim Öffnen wie beim
+*Variante erstellen*, nicht beim [Importieren](#importieren-i) und beim Ziehen aus dem Finder. *Nicht mehr fragen* schaltet
+die Rückfrage ab, unter *Einstellungen* geht sie wieder an. Liegt die Kopie schon in der Session, fragt die App nicht.
+Ohne Session fragt sie zuerst, in welche Session die Variante soll. Dasselbe gilt für die **Schnellbearbeitung**: Sie
+fragt vor dem Öffnen und arbeitet dann mit den Kopien in der Session.
+
+Raster: Bilder der offenen Variante tragen **offen**. Das Varianten-Zeichen an einem Bild listet alle Varianten damit,
+nach *Serie* und *Einzelbild* getrennt, mit letzter Änderung.
+
+Die Übersicht **Varianten** (Seitenleiste) zeigt je Variante Art, Stand (z. B. *noch nicht aufgebaut*, *mit Licht &
+Farbe*, *zugeschnitten*) und letzte Änderung. Oben filtert man nach *Alle / Serien / Einzelbilder* und sortiert nach
+*Letzte Änderung* oder *Name*. Ein Klick wählt, ein Doppelklick öffnet; das Kontextmenü bietet *Öffnen*,
+*Duplizieren*, *Umbenennen …*, *Im Finder zeigen* und *In den Papierkorb …*.
 
 ---
 
@@ -333,21 +447,23 @@ Hier entsteht **eine** Entwicklung für die ganze Serie.
 
 ### Aufbau
 
-- **Links** die Serie. Das Symbol zeigt die Rolle jeder Aufnahme. Eine orange Zahl heißt, dass die Aufnahme
-  angeglichen wurde (Belichtungsabweichung in EV).
+- **Über dem Bild** die **Serienleiste** (nur bei einer Serie): je Aufnahme Vorschau, Dateiname und **Rolle** als
+  Menü. Eine orange Zahl heißt, dass die Aufnahme angeglichen wurde (Belichtungsabweichung in EV). Rechts
+  **„Alle an Basis angleichen“**. Ein Klick wählt die Aufnahme, ebenso ein Klick im Session-Streifen und die Pfeiltasten.
 - **Mitte** die Vorschau der gewählten Aufnahme. In der Symbolleiste schaltet **100 %** auf volle Auflösung, um die
   Schärfe zu beurteilen.
-- **Rechts** die Regler. Ein **Doppelklick auf den Namen eines Reglers** setzt ihn zurück. Die Seitenleiste ist
-  dieselbe wie in Licht & Farbe (siehe Kapitel 7): Oben steht **Ebenen & Masken**, solange dort **Hintergrund**
-  gewählt ist, gelten die Regler für die ganze Serie.
+- **Rechts** die Regler und die Aufnahmedaten. Ein **Doppelklick auf den Namen eines Reglers** setzt ihn zurück. Die
+  Spalte ist dieselbe wie in Licht & Farbe (siehe Kapitel 7). Ganz oben steht, worauf die Regler wirken: **„Wirkt
+  auf: ganze Serie (n)“** (auf dem *Hintergrund*) oder **„Wirkt auf: nur DSC_…“** (auf einer Ebene). *Neue Ebenen und
+  Looks* gelten in Entwickeln nur für die gewählte Aufnahme.
 - **Ebenen auf der Aufnahme:** Hier gehören die Ebenen zur **gewählten Aufnahme** (dasselbe Werkzeug wie in
   Licht & Farbe, nur früher im Ablauf). Sie wirken auf diese eine Aufnahme, bevor sie kombiniert wird – z. B. den
   Himmel einer Belichtung abdunkeln, bevor sie in die Belichtungsreihe geht. Für ein einzelnes Bild ohne
   Kombinieren lässt sich damit alles in Entwickeln erledigen. Aufnahmen mit Ebenen tragen im Filmstreifen ein
-  Ebenen-Symbol. Die Ebenen in Licht & Farbe sind eine eigene Liste und wirken auf das fertige Composite.
+  Ebenen-Symbol (in der Serienleiste). Die Ebenen in Licht & Farbe sind eine eigene Liste und wirken auf das fertige Composite.
 - **Galerie (G):** Beim Bearbeiten (Entwickeln, Licht & Farbe) zeigt **G** die Session-Bilder aus dem Streifen als
   Raster über der Bildfläche (auch über das Rastersymbol im Streifen oder
-  *Fenster ▸ Galerie*). Ein Klick bearbeitet das Bild, die Galerie bleibt offen; **Doppelklick**, **G**, **↩** oder
+  *Darstellung ▸ Galerie*). Ein Klick [öffnet](#bilder-und-varianten-öffnen) das Bild (bei einer Aufnahme der offenen Serie wählt er nur sie), die Galerie bleibt offen; **Doppelklick**, **G**, **↩** oder
   **Esc** gehen zurück zum Bild. Pfeiltasten blättern, **+ −** ändern die Größe, **8 7 6** setzen den Status,
   ⌘-/⇧-Klick markiert Bilder für *Anpassungen anwenden* wie im Streifen.
 
@@ -355,7 +471,7 @@ Hier entsteht **eine** Entwicklung für die ganze Serie.
 
 | Gruppe | Regler |
 |---|---|
-| Vorgabe | *Standard* (Klarheit 10, Dunst 5, Schärfen 50/1,0/35/40, Blau-Luminanz −35, Blau-Sättigung −10) oder *Neutral* |
+| Vorgabe | *Standard* (Kontrast 6, Lichter −18, Tiefen 14, Schwarz −4, Klarheit 8, Dynamik 6, Schärfen 45/0,9/30/40), *Knackige Mitteltöne*, *Offene Tiefen*, *Milchstraße* oder *Neutral* |
 | Weißabgleich | Temperatur, Tönung (Doppelklick = wie aufgenommen) |
 | Belichtung | Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz (Vorgabe-Menü im Kopf) |
 | Präsenz | Klarheit, Dunst entfernen, Dynamik, Sättigung |
@@ -367,13 +483,33 @@ Hier entsteht **eine** Entwicklung für die ganze Serie.
 Faustregeln: Kontrast nicht global, Struktur nie, Klarheit ≈ 10, Dunst ≈ 5, Sättigung
 nicht, morgens eher wärmer.
 
+Was die Regler tun:
+
+- **Lichter** zieht helle Töne herunter und holt Zeichnung aus der Reserve der RAW-Datei; Weiß bleibt weiß. Plus hellt auf.
+- **Tiefen** hellt dunkle Bereiche auf (oder dunkelt sie ab); tiefstes Schwarz ändert sich weniger.
+- **Weiß** und **Schwarz** verschieben nur die Endpunkte, also den hellsten und den dunkelsten Punkt.
+- **Dunst entfernen** löst Schleier in Ferne und Nebel. Flauen Bildern ohne Schwarz gibt es Tiefe, klaren Bildern etwas
+  mehr Kontrast und Farbe.
+- **Dynamik** (vor allem blasse Farben, Hauttöne geschont) und **Sättigung** (alle Farben) arbeiten zusammen und haben eine weiche Grenze.
+- **Schärfen:** *Radius* bestimmt die Breite der Kanten (bis 3 Pixel). *Detail* niedrig lässt Rauschen und feinste
+  Struktur weitgehend aus. *Maskieren* nimmt ab 0 allmählich ruhige Flächen aus, bei 100 bleiben nur die Kanten.
+
+**Alte und neue Varianten:** Varianten aus früheren Versionen rechnen weiter wie bisher und sehen unverändert aus.
+Über *Belichtung* steht dann „Diese Variante rechnet noch wie bisher.“ Der Knopf **Umstellen** schaltet auf die
+neueste Berechnung um: verbesserte Regler, saubere Farben um die Sonne, *Tiefen*, die den Vordergrund öffnen, und
+bessere Himmels- und Motivmasken. Das gilt auch für Varianten aus 0.5.7. Das Bild sieht danach etwas anders aus; **⌘Z**
+holt den alten Stand zurück. Bei Varianten aus 0.5.8 ändert sich nur die Himmelsmaske; der Hinweis erscheint dort nur,
+wenn die Variante Himmelsebenen oder mehrere Aufnahmen hat. Sonst schaltet nichts um: Vorgaben, *Anpassungen anwenden*,
+Zurücksetzen und Duplizieren behalten die Rechenart. Neue Varianten rechnen immer neu. Die Schnellbearbeitung stellt
+eine alte Variante um, außer sie hat eigene Ebenen (Himmels- und Tier-Ebenen der Automatik zählen nicht).
+
 ### Rollen
 
-Rechtsklick auf eine Aufnahme › **Rolle**. Die Rollen bestimmen, was Station 3 daraus baut:
+Das Rollenmenü an jeder Aufnahme der Serienleiste (oder Rechtsklick › **Rolle**). Die Rollen bestimmen, was Station 3 daraus baut:
 
 | Rolle | Bedeutung |
 |---|---|
-| Basis (Fokus vorne) | unterste Ebene, ganz sichtbar; genau eine pro Projekt |
+| Basis (Fokus vorne) | unterste Ebene, ganz sichtbar; genau eine pro Variante |
 | Fokusschritt | weitere Aufnahme der Fokusreihe |
 | Belichtung (Himmel) | andere (meist dunklere) Belichtung, wird über eine Himmelsmaske eingeblendet |
 | Wasser, Welle | Momente für den Momentpinsel |
@@ -382,15 +518,15 @@ Rechtsklick auf eine Aufnahme › **Rolle**. Die Rollen bestimmen, was Station 3
 | Stapel | wird mit den anderen Stapel-Aufnahmen zu **einer** Ebene verrechnet (Mittelwert, Median, Maximum, HDR) |
 | Panorama-Teil | wird zu einem Panorama zusammengesetzt |
 | Bildelement (Montage) | wird nicht ausgerichtet, sondern freigestellt und frei platziert (siehe *Montage* in Abschnitt 6) |
-| Nicht verwenden | bleibt im Projekt, aber nicht im Bild |
+| Nicht verwenden | bleibt in der Variante, aber nicht im Bild |
 
 Die App schlägt Rollen vor. **Wellen und Panorama-Teile** muss man meist selbst setzen.
 
 ### Nur diese Aufnahme / Angleichen
 
-Unten rechts stehen Belichtung, Lichter und Tiefen **nur für die gewählte Aufnahme**.
-**„Alle an Basis angleichen“** stellt diese drei Werte für alle anderen Aufnahmen automatisch so ein, dass sie zur
-Basis passen. Bei dunkleren Himmelsbelichtungen bleiben die Lichter erhalten. Klarheit, Dunst, Schärfe und Optik
+Unten rechts stehen Belichtung, Lichter, Tiefen, Weiß und Schwarz **nur für die gewählte Aufnahme**.
+**„Alle an Basis angleichen“** (rechts in der Serienleiste) stellt Belichtung, Lichter und Tiefen für alle anderen Aufnahmen automatisch so ein, dass sie zur
+Basis passen. Von Hand gesetztes Weiß und Schwarz bleibt erhalten und wird dabei berücksichtigt. Bei dunkleren Himmelsbelichtungen bleiben die Lichter erhalten. Klarheit, Dunst, Schärfe und Optik
 sind absichtlich für die ganze Serie gekoppelt, damit beim Überblenden keine Sprünge entstehen.
 
 ### Anpassungen auf andere Bilder übertragen (⇧⌘C / ⇧⌘V)
@@ -429,11 +565,11 @@ Oben in der Werkzeugspalte steht immer, **wie die Aufnahmen zu einem Bild werden
 | Gemischt (Rollen einzeln) | erscheint, wenn in Station 2 verschiedene Rollen vergeben sind (z. B. Fokus + Himmel + Sterne) |
 
 Die Wahl setzt die Rollen aller verwendeten Aufnahmen; die Basis bleibt Basis. Sind schon Ebenen aufgebaut, fragt
-die App nach und baut neu auf (gemalte Masken gehen verloren, ⌘Z stellt die Rollen wieder her).
+die App nach und baut neu auf. Gemalte Masken werden dabei ersetzt; ⌘Z holt die bisherigen Ebenen samt Masken zurück.
 
-Beim Anlegen eines Projekts prüft die App am Bildinhalt, ob die Aufnahmen verschiedene Ausschnitte zeigen, und
-wählt dann *Panorama*. Aus den EXIF-Daten allein sieht eine Panoramareihe aus wie eine Fokusreihe. Ist ein
-Projekt trotzdem anders eingestellt, steht unter der Verrechnung ein Hinweis mit dem Knopf **„Panorama wählen“**.
+Beim Anlegen einer Variante prüft die App am Bildinhalt, ob die Aufnahmen verschiedene Ausschnitte zeigen, und
+wählt dann *Panorama*. Aus den EXIF-Daten allein sieht eine Panoramareihe aus wie eine Fokusreihe. Ist eine
+Variante trotzdem anders eingestellt, steht unter der Verrechnung ein Hinweis mit dem Knopf **„Panorama wählen“**.
 
 ### Ebenen aufbauen
 
@@ -453,16 +589,18 @@ werden Ebenen mit leerer Maske“).
 - Stapel und Panoramen zusammenrechnen,
 - die Reihenfolge festlegen: Wellen über die Basis, Himmel darüber, Sonnenstern und Sterne nach oben.
 
-Ein zweites „Aufbauen“ („Neu aufbauen“) berechnet alles neu, **gemalte Masken gehen dabei verloren**. Die App
-fragt deshalb nach. Das Protokoll des letzten Aufbaus steht unter *Nächste Schritte*.
+Ein zweites „Aufbauen“ („Neu aufbauen“) berechnet alles neu, **gemalte Masken werden dabei ersetzt**. Die App
+fragt deshalb nach; ⌘Z holt die bisherigen Ebenen samt Masken zurück. Das Protokoll des letzten Aufbaus steht unter *Nächste Schritte*.
 
 **Wichtig:** Wellen, Wasser und Stapel bekommen eine **leere Maske**. Nach dem Aufbauen sieht das Ergebnis deshalb
 zunächst aus wie die Basis; die gewünschten Stellen malt man selbst ein.
 
 ### Nächste Schritte
 
-Eine Liste, was für dieses Projekt noch zu tun ist, etwa „Welle einmalen“ oder „Fokusmasken prüfen“. Erledigtes
-bekommt ein grünes Häkchen, ein Klick auf eine Zeile wählt die passende Ebene.
+Eine Liste, was für diese Variante noch zu tun ist, etwa „Welle einmalen“ oder „Fokusmasken prüfen“. Was die App
+erkennt (z. B. eine eingemalte Welle), hakt sie selbst ab. **Prüfschritte hakt man selbst ab**: Klick auf den Kreis
+davor (gilt bis zum Beenden der App). Ein Klick auf den Text wählt die passende Ebene. Trägt eine Ebene wegen leerer
+Maske nichts bei, sagt die Liste das. Ausgeblendete Ebenen erzeugen keine Aufgabe.
 
 ### Ebenenliste
 
@@ -482,7 +620,8 @@ Ziel – nimmt es als neue Ebene auf. Es wird neu aufgebaut, die neue Ebene ist 
 mit ⌘-Klick markiert und zieht man eines davon, kommen alle markierten mit. Neue Aufnahmen bekommen die Rolle der
 gewählten Verrechnung (in einer Montage also *Bildelement*); bei *Gemischt* schlägt die App sie nach der Belichtung
 vor. Gemalte Masken der vorhandenen Ebenen bleiben, ⌘Z nimmt das Hinzufügen zurück. Ein einfacher Klick in den
-Streifen öffnet das Bild dagegen einzeln in Entwickeln.
+Streifen wählt dagegen bei einer Aufnahme der Variante deren Ebene; ein anderes Bild wird
+[geöffnet](#bilder-und-varianten-öffnen).
 
 Weitere Einstellungen der gewählten Ebene:
 
@@ -490,25 +629,32 @@ Weitere Einstellungen der gewählten Ebene:
 |---|---|
 | Deckkraft, Füllmethode | Normal, Differenz, Aufhellen, Abdunkeln |
 | Maske: Weiß / Schwarz / Umkehren | Maske füllen bzw. umkehren |
-| Automatisch: Himmel / Vordergrund | Himmel der Basis als Maske (wie *Auswahl › Himmel*), bzw. alles außer Himmel |
+| Himmel als Maske / Vordergrund als Maske | Himmel der Basis als Maske, bzw. alles außer Himmel |
 | Reihenfolge: Nach oben / Nach unten | |
 | Sonnenstern einsetzen | nur bei Rolle *Sonnenstern*, siehe unten |
 | Maske verfeinern | Schwarzpunkt, Weißpunkt, Dichte, Verkleinern/Erweitern, Weiche Kante. Ein positiver Wert bei *Verkleinern / Erweitern* macht die Maske kleiner und hilft gegen helle Säume. |
-| Kurve nur für diese Ebene | Gradationskurve, die nur auf diese Ebene wirkt (wie eine Schnittmaske), mit Pipette |
-| Lokal ausrichten | verformt die Ebene dort, wo sie sichtbar ist, bis sie zum Bild darunter passt (ersetzt *Verformen* von Hand bei nahem Vordergrund) |
+| Blend If (Symbol neben der Füllmethode) | wie in Licht & Farbe: *Diese Ebene* und *Darunter liegende Ebene*, Grau, Rot, Grün, Blau; wirkt zusammen mit der Maske |
+| Kurve: *Nur diese Ebene* | Gradationskurve, die nur auf diese Ebene wirkt (wie eine Schnittmaske), mit Pipette |
+| Kurve: *Diese und alle darunter* | die Kurve wirkt auf das Bild bis zu dieser Ebene (wie eine Kurve auf einer Gruppe), ohne die Ebenen darüber |
+| Kurve: *Tonbereich* | die Kurve wirkt nur in diesen Helligkeiten (Regler wie bei Blend If, nach innen ziehen = weich geteilt), z. B. nur in dunklen Tönen gegen dunkle Säume |
+| Lokal ausrichten | verformt die Ebene dort, wo sie sichtbar ist, bis sie zum Bild darunter passt (Versätze bis etwa 2 % der Bildbreite) |
+| Verformen, Gitter | ein Gitter [von Hand ziehen](#verformen), wo die Automatik nicht reicht: *Grob · Mittel · Fein*, Zurücksetzen |
 | Fein ausrichten | misst den Restversatz zum Bild darunter subpixelgenau |
 
 ### Ansichten
 
-Die Ansicht wählt man in der Leiste **unter dem Bild**; daneben steht in einem Satz, was gerade zu sehen ist.
+Die Ansicht wählt man in der Leiste **unter dem Bild**: *Ergebnis · Vorher · Maske · Ebene*, die übrigen unter
+**Weitere**. Daneben steht kurz, was zu sehen ist (Einzelheiten im Tooltip).
 
 | Taste | Ansicht |
 |---|---|
 | | **Ergebnis**: alle sichtbaren Ebenen zusammen |
 | Y | **Vorher**: nur die Basis, zum Vergleich mit dem Ergebnis |
-| M | **Maske rot** (rot = hier wirkt die Ebene nicht) ein und aus; **⌥M** zeigt sie schwarz-weiß |
-| D | **Differenz** zur Ebene darunter: Versatz erscheint als helle Kanten |
-| Q | **Ebene allein**: die gewählte Ebene ohne Maske |
+| M | **Maske** (rot = hier wirkt die Ebene nicht) ein und aus |
+| S | **Ebene** allein: die gewählte Ebene ohne Maske |
+| ⌥M | *Weitere*: **Maske s/w** |
+| | *Weitere*: **Überlagern** und **Kanten** (Vergleich mit der Basis) |
+| D | *Weitere*: **Differenz** zur Ebene darunter: Versatz erscheint als helle Kanten |
 
 **Abgedunkelter, schraffierter Rand:** Dort reicht mindestens eine ausgerichtete Ebene nicht hin, und ohne
 Abdunkeln schiene die Basis als heller oder dunkler Rahmen durch. Dieser Rand fällt beim automatischen Zuschnitt
@@ -540,14 +686,16 @@ in Station 5 weg; die Leiste nennt, wie viel vom Bild bleibt.
   Die Belichtung der Ebene wird dabei angeglichen; *Kanten* und *Differenz* hängen nicht von der Helligkeit ab.
 - **Lupen** rechts: Ausschnitte 1:1 an den Ecken und in der Mitte. Ein Klick ins Bild setzt einen eigenen
   Prüfpunkt (z. B. auf den Horizont), er erscheint als sechste Lupe.
-- **Restfehler** blendet die Messung als farbige Felder ein: Dort passt es nicht.
+- **Restfehler** blendet die Messung als farbige Felder ein: Dort passt es nicht. Liegt ein Bildteil so weit daneben, dass
+  sich kein Versatz mehr messen lässt, steht dabei „… % ohne Übereinstimmung“ und der Punkt wird mindestens gelb.
+  Bewegtes Wasser kann das auch auslösen.
 
-**Automatik | Manuell** (Leiste unter dem Bild oder Abschnitt *Ausrichten* links) gilt je Ebene. Im Modus
+**Automatik | Manuell** (Leiste unter dem Bild oder Abschnitt *Ausrichten* in der Werkzeugspalte) gilt je Ebene. Im Modus
 *Manuell* liegt ein gelber Umriss mit Eckanfassern über dem Bild:
 
 - innen ziehen = verschieben, außerhalb = drehen, an einer Ecke = skalieren, **⌘ + Ecke** = nur diese Ecke
   (Perspektive);
-- links genaue Werte: *Verschieben x/y*, *Drehung*, *Maßstab*; Pfeiltasten verschieben in 1-px-Schritten
+- in der Werkzeugspalte genaue Werte: *Verschieben x/y*, *Drehung*, *Maßstab*; Pfeiltasten verschieben in 1-px-Schritten
   (⇧ 10 px, ⌥ ¼ px);
 - *Neu aufbauen* lässt manuell ausgerichtete Ebenen in Ruhe, solange die Basis dieselbe bleibt.
 
@@ -562,7 +710,7 @@ Punkt ein, auch wenn er gut 100 px daneben liegt. Aus allen Paaren rechnet die A
 | 2–3 | verschieben, drehen, Maßstab |
 | ab 4 | zusätzlich Perspektive |
 
-Esc bricht einen halben Passpunkt ab. Links lassen sich der letzte oder alle Passpunkte entfernen. Im Bild: Basis
+Esc bricht einen halben Passpunkt ab. In der Werkzeugspalte lassen sich der letzte oder alle Passpunkte entfernen. Im Bild: Basis
 grün, Ebene rot – nach dem Rechnen liegen sie aufeinander (grüner Punkt im roten Ring).
 
 **Automatik von hier**: misst den Restversatz an der aktuellen Handlage und gleicht ihn aus – grob von Hand
@@ -570,13 +718,35 @@ hinziehen, fein automatisch.
 
 Danach die Fokusmasken neu berechnen lassen (*Neu aufbauen*), denn sie hängen von der Lage ab.
 
+#### Verformen
+
+Passt eine Ebene nur stellenweise nicht (nahes Gras, ein Stein bei 11 mm), zieht man sie
+zurecht. **Verformen** (Leiste unter dem Bild bei *Automatik* und *Manuell*, oder das Gitter-Symbol im
+Abschnitt *Ausrichten*) legt ein gelbes Gitter mit weißen Knoten über das Bild. Am besten *Differenz* oder *Kanten*
+wählen und ziehen, bis die Kanten decken.
+
+- Einen **Knoten** ziehen bewegt ihn. **Zwischen den Knoten** ziehen bewegt die vier umliegenden, der Inhalt unter
+  der Maus folgt.
+- Ein Klick wählt einen Knoten; die Pfeiltasten verschieben ihn dann um 1 px (⇧ 10 px, ⌥ ¼ px). Ein **Doppelklick**
+  setzt ihn zurück.
+- ⌘Z nimmt einen ganzen Zug zurück, **Esc** beendet das Verformen.
+- *Gitter* in der Werkzeugspalte: **Grob · Mittel · Fein** (kurze Seite 4, 6 oder 9 Knoten; die Form bleibt beim
+  Wechsel so gut wie möglich erhalten) und *Gitter zurücksetzen*.
+
+Das Gitter gilt zusätzlich zu *Lokal ausrichten* und zur Handlage. *Lokal ausrichten* misst mit angewandtem Gitter
+nur noch den Rest. *Neu aufbauen* behält das Gitter, solange die Basis dieselbe bleibt. Ränder, die dabei nach innen
+gezogen werden, sind abgedunkelt und fallen beim automatischen Zuschnitt weg. Nicht verfügbar für die Basis,
+Bildelemente, Panoramen und Himmelsstapel.
+
 ### Masken malen
 
 - **B** = Pinsel, **H** = Hand, **X** tauscht *Einblenden* (weiß) und *Ausblenden* (schwarz); die Symbolleiste
   zeigt, was gerade gilt. Auf der Basis malt der Pinsel nicht (sie hat keine Maske).
 - `[` `]` ändern die Größe.
 - Für Fokuskanten **hart** malen (*Hart (Fokus)*), für Himmelsübergänge **weich** (*Weich (Himmel)*).
-- **Pfeiltasten** verschieben die gewählte Ebene um 1 px, mit ⇧ um 10 px, mit ⌥ um ¼ px. Danach mit D prüfen.
+- **Pfeiltasten** verschieben die gewählte Ebene um 1 px (⇧ 10 px, ⌥ ¼ px), aber **nur mit dem Werkzeug *Ebene
+  verschieben* oder in *Ausrichten***; unten steht kurz, was sich bewegt hat. Sonst blättern sie im Session-Streifen
+  bzw. wählen die Aufnahme der Serie. Danach mit D prüfen.
 
 ### Montage: ein Bildelement einsetzen
 
@@ -606,21 +776,25 @@ Motivs fehlen; dann *Motiv freistellen* ausschalten und die Kante mit weichem Pi
 
 **Fokusreihe.** Aufbauen, dann jede Fokusebene mit *Maske rot* (M) prüfen. Wo die falsche Aufnahme scharf
 gezeigt wird, mit hartem Pinsel korrigieren. Bei nahem Vordergrund (11–14 mm) und Doppelkanten erst
-**Lokal ausrichten**, dann mit D kontrollieren.
+**Lokal ausrichten**, dann mit D kontrollieren. Bleibt stellenweise ein Versatz, dort von Hand
+[verformen](#verformen).
 
 **Belichtungsreihe für den Himmel.** Die dunklere Aufnahme bekommt die Rolle *Belichtung (Himmel)*. Nach dem
 Aufbauen liegt sie mit Himmelsmaske oben. Bei mehreren dunkleren Aufnahmen hat nur eine die Himmelsmaske, die
 übrigen eine schwarze Maske zum Einpinseln. Bleibt am Horizont ein heller Saum:
 1. *Maske verfeinern › Verkleinern / Erweitern* ins Plus ziehen,
-2. oder *Kurve nur für diese Ebene*: mit der Pipette auf den Saum klicken und den Punkt anheben bzw. absenken,
-   bis kein Übergang mehr zu sehen ist,
+2. oder *Kurve* mit *Nur diese Ebene*: mit der Pipette auf den Saum klicken und den Punkt anheben bzw. absenken,
+   bis kein Übergang mehr zu sehen ist (bei dunklen Säumen den *Tonbereich* auf die dunklen Töne beschränken),
 3. oder in Station 4 *Reparatur* im Modus *Stempel: Abdunkeln*.
+
+Passt die Helligkeit des fertigen Fokusstapels nicht zum Himmel darüber, bekommt die oberste Fokusebene eine
+*Kurve* mit *Diese und alle darunter*.
 
 **Wellen und Momente (Seascape).** Aufnahmen mit Rolle *Welle* oder *Wasser* erscheinen unten in der Leiste
 **Momente einmalen**. Einen Moment anklicken: Die Ebene wird gewählt und der weiche weiße Pinsel ist aktiv. Dann
 die gewünschte Welle einmalen. Jede Karte zeigt, ob und wie viel aus diesem Moment schon eingemalt ist. Ist
 **Momentpinsel** in der Symbolleiste an, weichen die Ebenen darüber an der Stelle automatisch, damit der gewählte
-Moment sichtbar wird. Q zeigt die Aufnahme allein.
+Moment sichtbar wird. S zeigt die Aufnahme allein.
 
 **Stapel (simulierte Langzeitbelichtung).** Alle Aufnahmen mit Rolle *Stapel* werden eine Ebene. Modus wählen:
 
@@ -632,7 +806,7 @@ Moment sichtbar wird. Q zeigt die Aufnahme allein.
 | HDR | Belichtungsreihe zu einem Bild mit großem Umfang, siehe unten |
 
 Jede Aufnahme lässt sich in der Liste einzeln ab- und zuschalten; das Bild rechnet sofort neu.
-Besteht das Projekt nur aus dem Stapel, ist der Stapel die Basis. Sonst liegt er mit schwarzer Maske über der
+Besteht die Variante nur aus dem Stapel, ist der Stapel die Basis. Sonst liegt er mit schwarzer Maske über der
 Basis und wird eingemalt.
 
 **HDR.** Belichtungsreihe (3–5 Aufnahmen, 1–2 Blenden Abstand) mit Rolle *Stapel* aufbauen. Bei
@@ -644,8 +818,8 @@ runter, Tiefen hoch. Am besten mit RAW-Dateien.
 dort automatisch fein ausgerichtet.
 
 **Sterne / anderer Himmel.** Die Aufnahme mit Rolle *Sterne* bekommt beim Aufbauen den Himmel der Basis als
-Maske. Für eine andere Ebene: Ebene wählen und **Automatisch › Himmel**. Soll umgekehrt der
-Vordergrund über die Sterne, **Vordergrund** nehmen. Kanten mit *Maske verfeinern* anpassen. Das Entrauschen
+Maske. Für eine andere Ebene: Ebene wählen und **Himmel als Maske**. Soll umgekehrt der
+Vordergrund über die Sterne, **Vordergrund als Maske** nehmen. Kanten mit *Maske verfeinern* anpassen. Das Entrauschen
 geschieht in Station 4 (*Sterne entrauschen*).
 
 **Milchstraße.** Mehrere Aufnahmen vom Stativ mit gleicher Belichtung (z. B. 6 × 13 s, f/1.8, ISO 3200), dazu
@@ -669,13 +843,14 @@ Aufnahmen die Rolle *Basis* (Vordergrund). Beim Aufbauen passiert wie in *Starry
    dunkle Säume (*Maske verfeinern › Verkleinern*, nachjustierbar).
 
 Danach: Mit *Maske rot* den Horizont prüfen; Aufnahmen mit Wolken oder Fehlern im Stapel abwählen. In Station 2
-unter *Belichtung › Vorgabe* **„Milchstraße“** wählen (kühler Weißabgleich gegen das orange Streulicht, aufgehellt,
-Lichter geschützt, mehr Klarheit und Dunst) und die Belichtung anpassen. In Station 4 verwenden Masken mit
+unter *Belichtung › Vorgabe* **„Milchstraße“** wählen (Weißabgleich der Kamera mit etwas Magenta gegen den
+Grünstich, aufgehellt, Lichter geschützt, mehr Klarheit und Dunst) und die Belichtung anpassen. Die Automatik wählt bei
+Sternaufnahmen die Belichtung nach dem Himmel und die Tönung nach seinem Grünstich. In Station 4 verwenden Masken mit
 „Himmel“ automatisch die Himmelsmaske aus Station 3, etwa für *Sterne entrauschen* oder um den Himmel getrennt vom
 Vordergrund zu entwickeln. Zwei Spezialebenen für Nachtbilder (Ebenen › +):
 
 - **Lichtverschmutzung:** schätzt den Himmelshintergrund als glatte Fläche (Sterne und helle Teile der Milchstraße
-  zählen nicht) und zieht ihn ab, wie GradientXTerminator. *Verlauf entfernen* (Standard 80 %; 100 % wirkt am
+  zählen nicht) und zieht ihn ab. *Verlauf entfernen* (Standard 80 %; 100 % wirkt am
   Horizont oft unnatürlich), *Farbstich entfernen* (neutral grau), *Feinheit* Ebene / Gewölbt / Frei. Es wird nur
   abgedunkelt. Am besten als erste Ebene. Starke Objektiv-Vignette vorher in Station 2 mit *Vignette* (positiv)
   ausgleichen.
@@ -690,7 +865,7 @@ selbst zusammen: Sie findet die Überlappungen, legt die Nähte in die Mitte und
 - **Zylindrisch**: Senkrechte bleiben senkrecht, für breite Panoramen.
 
 Den Zuschnitt macht Station 5 automatisch, das Seitenverhältnis ist dort frei. Fokus-Stacks je Position gehen so:
-erst je Position ein Projekt stacken und als TIFF exportieren, dann aus den TIFFs das Panorama bauen.
+erst je Position eine Variante stacken und als TIFF exportieren, dann aus den TIFFs das Panorama bauen.
 
 ---
 
@@ -714,6 +889,7 @@ gibt es nicht.
 Über dem Bild steht in Entwickeln und Licht & Farbe eine **Werkzeugleiste**:
 links die Werkzeuge im Bild und der Pinsel, dann **Zuschnitt** (C) und **Gerade ausrichten** (R),
 rechts Maskenansicht, Clipping, Vorher/Nachher, Vorher/Nachher mit Schieber, in Entwickeln *Volle Auflösung*, und Rückgängig/Wiederholen.
+Die *Weißabgleich-Pipette* steht im Werkzeug *Weißabgleich* und ist in der Leiste anfangs aus.
 **Rechtsklick** auf die Leiste oder einen Eintrag (oder Darstellung → Einträge der Werkzeugleiste): Einträge ein- und ausblenden,
 nach links/rechts schieben, zurücksetzen. Die Leiste gehört zum Arbeitsbereich und wird je Station gemerkt.
 Das geht genauso in **Kombinieren** und **Export**. Dort gibt es Einträge, die anfangs aus sind: in Kombinieren
@@ -754,14 +930,15 @@ ist das Bild abgedunkelt, beim Ziehen erscheint das Drittel-Raster. Der Mauszeig
 | **⌥** beim Größe ändern | um die Mitte |
 | **Leertaste + Ziehen** | Ansicht verschieben |
 
-Über den gültigen Bereich hinaus geht es nicht.
+Über den gültigen Bereich hinaus geht es nicht. Die **Pfeiltasten** verschieben den Rahmen um 1 px (⇧ = 10 px,
+⌥ = ¼ px) in voller Auflösung; solange das Werkzeug aktiv ist, blättern sie nicht.
 
 ### Ebenen & Masken
 
 | Element | Wirkung |
 |---|---|
-| Werkzeugreihe | Hand (H), Maske malen (B), Maske radieren (E), Verlauf (L), Radial (T), Farbbereich (I), Objekt auswählen (W), Reparieren (Q). **Radieren** nimmt die Wirkung der gewählten Ebene weg: erst die Ebene in der Liste anklicken. Auf dem Hintergrund gibt es nichts zu radieren. **Malen** auf einer Ebene, die nicht leer ist, holt Wegradiertes zurück; frei gemalt wird auf einer leeren Ebene oder mit *Maske → Nur gemalt*. Kann ein Werkzeug auf der gewählten Ebene nichts bewirken, steht der Grund in Orange über dem Bild |
-| Wolke | neue Ebene mit automatischer Maske: *Himmel*, *Alles außer Himmel*, *Tier / Motiv* oder *Hintergrund (alles außer Motiv)* |
+| Werkzeuge (in der Leiste über dem Bild; was dort ausgeblendet ist, steht auch hier) | Hand (H), Maske malen (B), Maske radieren (E), Verlauf (L), Radial (T), Farbbereich (I), Objekt auswählen (W), Reparieren (Q). **Radieren** nimmt die Wirkung der gewählten Ebene weg: erst die Ebene in der Liste anklicken. Auf dem Hintergrund gibt es nichts zu radieren. **Malen** auf einer Ebene, die nicht leer ist, holt Wegradiertes zurück; frei gemalt wird auf einer leeren Ebene oder mit *Maske → Nur gemalt*. Kann ein Werkzeug auf der gewählten Ebene nichts bewirken, steht der Grund in Orange über dem Bild |
+| Wolke (neben **+**) | neue Ebene mit automatischer Maske: *Himmel*, *Alles außer Himmel*, *Tier / Motiv* oder *Hintergrund (alles außer Motiv)* |
 | **+** | neue leere Anpassungsebene (erst malen), neue gefüllte Anpassungsebene (ganzes Bild), Reparaturebene, neue Gruppe; *Einstellungs- und Füllebenen* (Farbton/Sättigung, Schwarzweiß, Verlaufsumsetzung, Farbfläche); *Landschaft* (Dodge & Burn, Glow, Vignette …) |
 | ↑ ↓ · Ordner · Duplizieren · **−** | nach vorne / hinten (innerhalb der Gruppe), in neue Gruppe (⌘G), Kopie (Gruppe samt Inhalt), löschen (Gruppe samt Inhalt) |
 | Häkchen | Ebene ein/aus |
@@ -787,8 +964,7 @@ Bild braucht knapp eine Sekunde, jeder weitere ist sofort da.
 Quelle. *Aus Helligkeit* ist die klassische Luminanzmaske (Tiefen/Lichter). *KI-Tiefe* schätzt mit dem Modell
 Depth Anything V2 echte Entfernung: **Nähe** wählt den Vordergrund, **Ferne** Hintergrund und Himmel; Schwarz- und
 Weißpunkt legen fest, wo der Übergang liegt. Schneller geht es über *Maske → Nur Vordergrund (KI-Tiefe)* bzw. *Nur
-Hintergrund (KI-Tiefe)*. Beim ersten Mal lädt die App das Modell (48 MB, einmalig, nach
-`~/Library/Application Support/Landscape Post/Modelle`). Die Kante wird am Bild verfeinert; Feinheiten wie einzelne
+Hintergrund (KI-Tiefe)*. Das Modell kommt mit der App; es wird nichts geladen. Die Kante wird am Bild verfeinert; Feinheiten wie einzelne
 Äste malt man mit dem Pinsel nach.
 
 **Gruppen:** Die Ebenen einer Gruppe werden zuerst miteinander verrechnet; das
@@ -830,7 +1006,8 @@ Glow: Mitte und ein Knopf für den Radius.
 | **Nie (nur mit M)** | nur von Hand |
 
 Rot zeigt hier, **wo die Ebene wirkt** (in Kombinieren gilt weiter die umgekehrte Anzeige: rot = geschützt).
-Ein bloßer Klick ohne Ziehen mit Verlauf oder Radial ändert die Form nicht.
+Ein bloßer Klick ohne Ziehen mit Verlauf oder Radial ändert die Form nicht. Auf einer Ebene *Reparatur* erscheint die
+Maske nie von selbst; mit M sind die Striche rot, darunter ist das ausgebesserte Bild zu sehen.
 
 **M** schaltet die Maske der gewählten Ebene **ein und aus**, **⌥M** zeigt sie schwarz-weiß. So eingeschaltet bleibt sie
 an, auch beim Wechsel der Ebene, bis M sie wieder ausschaltet. Solange ein Regler bedient wird, tritt sie zurück, damit
@@ -850,7 +1027,7 @@ schon mit.
 
 ### Looks
 
-Das Werkzeug **Looks** (in Entwickeln und Licht & Farbe) legt eine fertige Bearbeitung als **Ebenengruppe** über das
+Das Werkzeug **Looks** (in Entwickeln und Licht & Farbe; anfangs zugeklappt, der Kopf nennt den aktiven Look) legt eine fertige Bearbeitung als **Ebenengruppe** über das
 Bild. Die eigene Entwicklung darunter bleibt unberührt. Ein Klick wendet den Look an, ein weiterer nimmt ihn weg, ein
 anderer Look ersetzt ihn. **Stärke** ist die Deckkraft der Gruppe; Doppelklick stellt die Vorgabe wieder her. In
 *Ebenen & Masken* lässt sich die Gruppe aufklappen und jede Ebene darin ändern.
@@ -871,12 +1048,15 @@ Nicht dabei sind gemalte Masken, Malebenen und Reparaturen (sie gehören zu gena
 Entwicklung; die überträgt ⇧⌘C / ⇧⌘V. Rechtsklick auf einen eigenen Look: *Umbenennen*, *Löschen*. Die Ablage ist
 `Application Support/Landscape Post/Looks.json`.
 
-*Dramatischer Himmel* nutzt die automatische Himmelsmaske. An Schleierwolken kann sie eine Kante hinterlassen: mit **M**
-prüfen. Die Wildlife-Looks stellen das Tier automatisch frei. Wird keines erkannt, wirken sie nicht, und die App sagt es.
+*Dramatischer Himmel* nutzt die automatische Himmelsmaske. Bei Schnee, blassen Bergen und reinen Wolkenbildern mit **M**
+prüfen, ob sie sitzt. Die Wildlife-Looks stellen das Tier automatisch frei. Wird keines erkannt, wirken sie nicht, und die App sagt es.
 
 **Tierfotos in der Schnellbearbeitung:** Tiere erkennt die App selbst (Szene *Wildlife*) und legt beim Speichern die
 Gruppe **Wildlife (Auto)** an; die Vorschau zeigt sie schon. Liegt die Erkennung daneben, lässt sich die Szene unter
 *Vorher / Nachher* je Bild umstellen. Ein selbst gewählter Look im Bild bleibt, wie er ist.
+
+**Himmel in der Schnellbearbeitung:** Mit *Himmel separat optimieren* zeigt die Vorschau auch die Ebene **Himmel (Auto)**, so
+wie sie in eine neue Variante gespeichert wird. Eigene Ebenen einer vorhandenen Variante zeigt die Vorschau nicht.
 
 ### Farbbalance, Kurve, Tonwerte
 
@@ -893,12 +1073,12 @@ Frühere Bausteine *Lokale Entwicklung*, *Farbbalance*, *Gradationskurven* und *
 
 | Ebene | Wofür | Hinweise |
 |---|---|---|
-| **Dodge & Burn** | Licht führen | Farbe Weiß / Warmweiß / Schwarz, Radiergummi; „Weicher Pinsel 10 %“. Klassisch: weicher Pinsel mit 8–11 %, mehrfach überstreichen, nur wo Licht ist und entlang der Führungslinien |
-| **Glow** | Falschlicht, Leuchten um die Sonne | Größe, Wachstum, Kreise, Farbe; „Auf hellsten Punkt“; mit Radial (T) die Mitte setzen. Ersetzt die klassischen vier Ebenen „Weiches Licht“ |
+| **Dodge & Burn** | Licht führen | Farbe Weiß / Warmweiß / Schwarz (die warme Farbe ist wählbar und wird gemerkt, Gemaltes bleibt), Radiergummi; „Weicher Pinsel 10 %“. Klassisch: weicher Pinsel mit 8–11 %, mehrfach überstreichen, nur wo Licht ist und entlang der Führungslinien |
+| **Glow** | Falschlicht, Leuchten um die Sonne | Größe, Wachstum, Kreise, Farbe; „Auf hellsten Punkt setzen“; mit Radial (T) die Mitte setzen. Ersetzt die klassischen vier Ebenen „Weiches Licht“ |
 | **Vignette** | Ränder abdunkeln | mit Radial (T) Ellipse ziehen, mit dem Trackpad drehen; Blend If schützt die Tiefen |
 | **Himmelsverlauf** | Himmel oben abdunkeln oder tönen | mit Verlauf (L) Linie ziehen |
 | **Tiefenmaske** | dunkle Felsen aufhellen, ohne Himmel und Wasser | Weiches Licht, Weiß; unter *Verfeinern …* Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht (M) nur die Felsen weiß sind |
-| **Sterne entrauschen** | Nachthimmel | Weichzeichnen, Rauschen (≈ 2,5 %), Sterne ab, Sterne aufhellen; Maske steht auf *Himmel*, Felskanten mit dem Radierer (E) nacharbeiten |
+| **Sterne entrauschen** | Nachthimmel | Weichzeichnen, Rauschen (≈ 1 %), Sterne ab, Sterne aufhellen; Sterne bleiben samt Farbe scharf; Maske steht auf *Himmel*, Felskanten mit dem Radierer (E) nacharbeiten |
 | **Reparatur** | Menschen und Gegenstände entfernen, Flares, Äste, Säume | siehe unten |
 
 ### Reparatur
@@ -947,12 +1127,12 @@ heraus, **Nur dieses** exportiert nur das offene. Videos werden übersprungen.
 
 Zugeschnitten wird beim Bearbeiten (siehe Abschnitt 7, *Werkzeugleiste und Zuschnitt*), die Vorschau zeigt den
 Ausschnitt schon. In der Zeile des offenen Bildes steht, wie groß er ist; **Zuschnitt** springt in die Station, in
-der er gesetzt wird. Hat ein Composite noch keinen Zuschnitt, setzt der Export den größten gültigen.
+der er gesetzt wird, und nach *Fertig* oder Esc zurück in den Export. Hat ein Composite noch keinen Zuschnitt, setzt der Export den größten gültigen.
 
 ### Rezepte
 
 Ein Rezept fasst Format, Größe, Farbraum, Schärfung und einen eigenen
-Ordner zusammen. Eingebaut sind *TIFF 16 Bit* (direkt ins Ziel), *Druck* (JPEG, RGB-Druckfarbraum, Druckschärfung,
+Ordner zusammen. Eingebaut sind *TIFF 16 Bit* (direkt ins Ziel), *Druck* (JPEG, Adobe RGB, Druckschärfung,
 Ordner `Druck`), *Web* (JPEG 2048 px, sRGB, Ordner `Web`) und *4K Bildschirm* (JPEG 3840 px, Ordner `4K`).
 
 - **Haken** = wird beim nächsten Export geschrieben. Mehrere Haken exportieren alles in einem Durchgang; jedes Bild
@@ -961,7 +1141,7 @@ Ordner `Druck`), *Web* (JPEG 2048 px, sRGB, Ordner `Web`) und *4K Bildschirm* (J
 
   | Reiter | Einstellungen |
   |---|---|
-  | Format | Format (TIFF 16 Bit, JPEG, HEIC, PNG 16 Bit), Qualität (bei JPEG und HEIC), Farbraum (Display P3, sRGB, RGB-Druckfarbraum), Größe (lange Seite: volle Auflösung, 3840, 2048, 1080 px), Schärfen (Keine, Bildschirm / Web, Druck; Gering / Normal / Stark) |
+  | Format | Format (TIFF 16 Bit, JPEG, HEIC, PNG 16 Bit), Qualität (bei JPEG und HEIC), Farbraum (Display P3, sRGB, Adobe RGB), Größe (lange Seite: volle Auflösung, 3840, 2048, 1080 px), Schärfen (Keine, Bildschirm / Web, Druck; Gering / Normal / Stark) |
   | Datei | Name des Rezepts, **Rezept-Ordner** (leer = direkt ins Ziel) |
 
   Die Ausgabeschärfung wirkt nur auf die Helligkeit und erst nach dem Verkleinern.
@@ -973,7 +1153,7 @@ Ordner `Druck`), *Web* (JPEG 2048 px, sRGB, Ordner `Web`) und *4K Bildschirm* (J
 ### Ort & Name
 
 Standard ist der Ordner `Output/` der Session. Darunter legt man **pro Durchgang einen Unterordner** an, z. B. `Kalender 2027` oder `Für Anna`: einfach eintragen, er wird beim Export angelegt.
-Das Menü **⌄** daneben bietet die vorhandenen Ordner in `Output/` (neueste zuerst), *Direkt in Output* und
+Das Menü **⌄** daneben bietet die vorhandenen Ordner in `Output/` (neueste zuerst), *Direkt in Ausgabe* und
 Vorschläge mit Platzhaltern. **Dateiname** legt den Namen fest. Platzhalter: `{variante}` `{rezept}` `{format}`
 `{session}` `{datum}` `{zeit}` `{jahr}` `{monat}`. Beides wird in der Session gemerkt.
 
@@ -981,10 +1161,13 @@ Der Pfad setzt sich so zusammen: `Output/{Unterordner}/{Rezept-Ordner}/{Dateinam
 `Output/Kalender 2027/Web/Seceda.jpg`. Darunter steht für jedes angehakte Rezept Größe, Format und der genaue Pfad.
 
 - **Ordner-Symbol** im Kopf: öffnet den Zielordner im Finder (gibt es ihn noch nicht, den nächsten darüber).
-- Nach dem Export steht unten links **Im Finder zeigen**; dasselbe im Menü *Session → Export im Finder zeigen*
-  (⇧⌘R, ohne Export öffnet es `Output/`).
+- *Im Finder zeigen* steht nach dem Export im [Abschluss](#exportieren), dasselbe im Menü *Session → Export im
+  Finder zeigen* (⇧⌘R, ohne Export öffnet es `Output/`).
 
 ### Exportieren
+
+Originalaufnahmen werden nie überschrieben: Wählt man im Sichern-Dialog eine Aufnahme (auch Video oder RAW) als
+Ziel, lehnt die App ab und der Dialog bleibt offen; frühere Exporte lassen sich weiterhin ersetzen.
 
 Unten rechts, immer sichtbar:
 
@@ -992,27 +1175,36 @@ Unten rechts, immer sichtbar:
 - **„Exportieren“** bzw. **„4 Bilder exportieren · 2 Rezepte“** (⌘E): in einer Session ohne Dialog in den
   Ausgabe-Ordner, mit allen angehakten Rezepten (ohne Haken: das gewählte). Existiert eine Datei schon, hängt die
   App `_2`, `_3` … an und überschreibt nichts; das gilt auch, wenn zwei Bilder denselben Namen ergäben.
-- **Pfeil-Knopf daneben – Exportieren unter …** (⇧⌘E): nur das gewählte Rezept; bei einem Bild mit Sichern-Dialog,
+- **„Exportieren unter …“** darunter (⇧⌘E): nur das gewählte Rezept; bei einem Bild mit Sichern-Dialog,
   bei mehreren fragt die App nach einem Ordner. Ohne Session gilt das auch für ⌘E.
 - Bei mehreren Bildern zeigt der Fortschritt *Bild 2/4 · Name*; **Abbrechen** beendet den Export, schon geschriebene
   Dateien bleiben. Scheitert ein Bild, geht es mit den übrigen weiter; die Meldung am Ende nennt die fehlgeschlagenen.
+
+**Abschluss:** Ist alles geschrieben, zeigt die Vorschau die Zahl der Dateien und den Ordner, dazu *Im Finder zeigen*,
+*Als fertig markieren* (für die offene Variante, wie der grüne [Statuspunkt](#statuspunkte)) und *Nächstes Bild* (öffnet es in Entwickeln) bzw. *Zurück zu
+Sichten*. Nach Abbruch oder Fehlern bleibt nur die Meldung.
+
+Ohne Ebenen wird die offene Serie nicht exportiert; die Vorschau bietet *Ebenen jetzt aufbauen* und *Zu Kombinieren*
+(ebenso in Licht & Farbe).
 
 Exportiert wird immer in voller Auflösung, mit allen Ebenen. Auch hier zeigt das Warndreieck in der
 Symbolleiste das Clipping.
 
 ---
 
-## 9. Projekte sichern und Rückgängig
+## 9. Varianten sichern und Rückgängig
 
 | Befehl | Taste |
 |---|---|
 | Rückgängig / Wiederholen | ⌘Z / ⇧⌘Z |
 
-- Ein Projekt ist ein Paket `NAME.landscape`. Darin stehen die Verweise auf die RAWs, die Einstellungen und die
+- Eine Variante ist ein Paket `NAME.landscape`. Darin stehen die Verweise auf die RAWs, die Einstellungen und die
   gemalten Masken. Die RAWs selbst werden nicht kopiert.
-- **Rückgängig** gilt für Regler, Rollen, Masken und Pinselstriche, nicht für Dateibewegungen in der Session und
-  nicht für Masken, die durch ein erneutes „Aufbauen“ verloren gehen.
-- Bei ungesicherten Änderungen fragt die App beim Beenden und beim Öffnen eines anderen Projekts nach.
+- **Es gibt kein Sichern von Hand.** Die App speichert kurz nach der letzten Änderung, beim Wechsel der Variante und
+  beim Beenden. Nur wenn das Speichern scheitert, fragt sie nach. Ein Entwurf wird erst mit der ersten Änderung
+  angelegt.
+- **Rückgängig** gilt für Regler, Rollen, Masken und Pinselstriche, auch für „Neu aufbauen“ (Ebenen samt Masken).
+  In Station 1 gilt es für Bewertungen und [Dateibewegungen](#dateien-bewegen).
 
 ---
 
@@ -1034,7 +1226,7 @@ die Vorgabe zurück, *Alle zurücksetzen …* alle Vorgaben.
 
 - Menübefehle (z. B. *Neue Session …*) brauchen ⌘, Werkzeuge im Bild und Bewertungen gehen ohne ⌘ (auch mit ⇧ ⌥ ⌃),
   Befehle der Ebenenliste beides.
-- Dieselbe Taste darf in verschiedenen Stationen Verschiedenes tun (Q in Kombinieren und in Licht & Farbe).
+- Dieselbe Taste darf in verschiedenen Stationen Verschiedenes tun (X in Sichten und in Licht & Farbe).
 - Fest bleiben unter anderem ⌘Z / ⇧⌘Z, ⌘C, ⌘V, ⌘W, ⌘Q, Leertaste, ↩, Esc sowie Pfeiltasten und ⌫ ohne ⌘.
 
 Tooltips, Menüs und Hinweise nennen immer die geltende Taste. Die Belegung gilt für diesen Mac und wird nicht mit
@@ -1055,18 +1247,18 @@ Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
 | ⌘G / ⇧⌘G | in neue Gruppe / Gruppe auflösen (Entwickeln, Licht & Farbe) |
 | ⌥⌘↑ / ⌥⌘↓ | Ebene nach vorne / nach hinten (Entwickeln, Licht & Farbe) |
 | ⇧⌘I | importieren |
-| ⌘J | nach Auswahl (Selects) verschieben |
+| ⌘J | nach *Beste* (Selects) verschieben |
 | ⌘⌫ | in den Session-Papierkorb |
 | ⇧⌘A / ⌥⌘A | Auswahl aufheben / umkehren (nur Sichten) |
 | ⇧⌘N / ⌥⌘N | neues Album / neues intelligentes Album |
 | ⌘R | neu laden |
 | ⌥⌘L / ⌥⌘R | linke / rechte Spalte ein- und ausklappen |
 | ⇧⌘B | Filmstreifen ein und aus (Entwickeln, Licht & Farbe) |
-| ⌘, | Einstellungen (Sprache) |
+| ⌘, | Einstellungen |
 | ⌘? | Hilfe (diese Anleitung) |
 | ⌘/ | Tastenbelegung anzeigen / ausblenden |
 
-**Station 1 – Sichten**
+**Station 1 – Sichten** (vollständig in [Kapitel 4](#4-station-1--sichten))
 
 | Taste | Wirkung |
 |---|---|
@@ -1074,9 +1266,11 @@ Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
 | X | ablehnen, weiter |
 | 6 7 8 9 | Rot, Gelb, Grün, Blau |
 | Leertaste, ↩ / Esc | Einzelbild an / aus |
+| Doppelklick | im Raster: Bild öffnen; im Einzelbild: 100 % |
+| G / E / C / N | Raster / Einzelbild / Vergleich / Übersicht |
 | Z | 100 % im Einzelbild |
-| G | Raster ↔ Einzelbild |
-| I | Seitenleiste bzw. Info-Spalte ein und aus |
+| I / ⇥ | Seitenleiste bzw. Inspektor / beide |
+| J / S / F | Dichte / Stapel / Filmstreifen |
 | + / − | Vorschaubilder größer / kleiner |
 | Pfeiltasten, mit ⇧ | navigieren, Auswahl erweitern |
 
@@ -1098,10 +1292,11 @@ Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
 | Y | Vorher (nur Basis) ↔ Ergebnis |
 | M | Maske rot ein und aus (⌥M: schwarz-weiß) |
 | D | Differenz |
-| Q | gewählte Ebene allein |
+| S | gewählte Ebene allein |
+| 6 / 7 / 8 | Status: Ausgeschieden / In Bearbeitung / Fertig |
 | A | Ausrichten prüfen |
 | \ | Maske als Overlay (deutsche Tastatur: ⇧⌥7) |
-| Pfeiltasten (⇧ = 10 px, ⌥ = ¼ px) | Ebene verschieben |
+| Pfeiltasten (⇧ = 10 px, ⌥ = ¼ px) | mit *Ebene verschieben* oder in Ausrichten: Ebene verschieben; sonst ← → blättern |
 
 **Station 4 – Licht & Farbe** (die Tasten gelten auch in Entwickeln)
 
@@ -1128,9 +1323,10 @@ Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
 
 | Taste | Wirkung |
 |---|---|
-| ⌘E | in Ausgabe exportieren (in einer Session), sonst Exportieren … |
+| ⌘E | exportieren (in einer Session in die Ausgabe), sonst Exportieren … |
 | ⇧⌘E | exportieren unter … (gewähltes Rezept) |
 | ⇧⌘R | Export im Finder zeigen |
+| 6 / 7 / 8 | Status der offenen Variante: Ausgeschieden / In Bearbeitung / Fertig |
 
 ---
 
@@ -1142,23 +1338,24 @@ Sessions übertragen. Die Tabellen hier zeigen die Vorgaben.
   Panorama) stehen noch aus. Auffälligkeiten bitte notieren.
 - **Fokusreihe** wird nach dem Bildwinkel sortiert, nicht nach dem Fokusabstand (den geben nicht alle
   Kameras lesbar an). Bei einer falschen Reihenfolge die Ebenen mit *Nach oben / Nach unten* tauschen.
-- **Himmelsmaske** kommt ohne KI aus. Sie versagt bei bereits zusammengesetzten Nachtbildern und teils bei
-  Nebel über fernen Bergen; dann mit dem Pinsel nacharbeiten.
+- **Himmelsmaske**: Sonnenuntergänge, Wolkenhimmel, Felder, Meer und Nacht erkennt sie zuverlässig. Daneben liegen kann
+  sie bei hellem Schnee, blassen Bergen im Dunst, Nebel, dichtem Geäst vor dem Himmel und Bildern, die nur aus Wolken
+  bestehen. Mit **M** ansehen, bei Bedarf mit dem Pinsel nacharbeiten.
 - **HDR** ist nur mit JPEGs getestet (dort heller Hof an Felskanten); mit RAWs sollte es besser sein.
 - **Panorama**: kein Helligkeitsausgleich zwischen den Aufnahmen, keine Füllung leerer Ecken, kein HDR-Panorama,
   keine weiteren Ebenen über einem Panorama.
 - **Median** hält alle Aufnahmen im Speicher (höchstens 48).
 - **Differenz** zeigt auch Belichtungsunterschiede als hell; vorher in Station 2 angleichen.
 - Ebenen in Station 4 wirken immer auf das ganze Composite, nicht auf einzelne Ebenen. Für eine einzelne Ebene
-  gibt es *Kurve nur für diese Ebene* in Station 3.
-- Keine Ebenengruppen, kein PSD-Export, keine KI-Rauschreduzierung.
-- Sessions: kein Drag & Drop aus dem Raster (Kontextmenü verwenden), Änderungen im Finder erscheinen erst nach ⌘R.
+  gibt es in Station 3 *Kurve* und *Blend If* je Ebene.
+- Kein PSD-Export, keine KI-Rauschreduzierung.
+- Sessions: Änderungen im Finder erscheinen erst nach ⌘R.
 
 **Tipps**
 
 - Erst in Station 2 sauber angleichen, dann aufbauen. Die Entwicklung lässt sich später trotzdem noch ändern,
   das Composite rechnet neu, und die gemalten Masken bleiben erhalten.
-- „Aufbauen“ nur einmal am Anfang. Danach Masken von Hand korrigieren, weil ein zweites Aufbauen sie überschreibt.
-- Säume am Horizont, von leicht nach hart: *Maske verfeinern* (Verkleinern) → *Kurve nur für diese Ebene* →
+- „Aufbauen“ nur einmal am Anfang. Danach Masken von Hand korrigieren, weil ein zweites Aufbauen sie ersetzt (⌘Z holt sie zurück).
+- Säume am Horizont, von leicht nach hart: *Maske verfeinern* (Verkleinern) → *Kurve* (Nur diese Ebene) →
   *Reparatur / Stempel: Abdunkeln* in Station 4.
 - Vor dem Export J drücken (Clipping) und mit Y das Vorher/Nachher prüfen.

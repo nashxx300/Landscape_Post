@@ -86,7 +86,9 @@ def sources():
 
 
 def checkout():
-    for p in (ROOT + "/Packages/Photo_sort", ROOT + "/.build/checkouts/Photo_sort"):
+    local = re.findall(r'\.package\(path:\s*"([^"]*Photo_sort)"', re.sub(r"(?m)^\s*//.*$", "", open(ROOT + "/Package.swift").read()))
+    candidates = [os.path.normpath(os.path.join(ROOT, p)) for p in local]
+    for p in candidates + [ROOT + "/.build/checkouts/Photo_sort"]:
         if os.path.isdir(p): return p
     return None
 

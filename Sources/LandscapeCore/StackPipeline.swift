@@ -123,10 +123,7 @@ protocol Stacker {
 final class FocusStacker: Stacker {
     let ctx: MetalContext
     let power: Float
-    var gauss: [MTLTexture] = []    // Bildpyramide (Ebene 0 = Eingabe, wird gesetzt)
-    var weights: [MTLTexture] = []  // Gewichtspyramide
-    var acc: [MTLTexture] = []
-    var wsum: [MTLTexture] = []
+    let pyramid: WeightedPyramid
     let measure: MTLTexture
     let tmp: MTLTexture
     let sigma: Float
@@ -138,51 +135,24 @@ final class FocusStacker: Stacker {
         while min(sizes.last!.0, sizes.last!.1) > 32 && sizes.count < 10 {
             sizes.append(((sizes.last!.0 + 1) / 2, (sizes.last!.1 + 1) / 2))
         }
-        for (k, s) in sizes.enumerated() {
-            gauss.append(k == 0 ? ctx.makeTexture(1, 1) : ctx.makeTexture(s.0, s.1, .rgba16Float))
-            weights.append(ctx.makeTexture(s.0, s.1, .r32Float))
-            acc.append(ctx.makeTexture(s.0, s.1, .rgba32Float))
-            wsum.append(ctx.makeTexture(s.0, s.1, .r32Float))
-        }
+        pyramid = WeightedPyramid(ctx: ctx, sizes: sizes)
         measure = ctx.makeTexture(width, height, .r32Float)
         tmp = ctx.makeTexture(width, height, .r32Float)
         // Schärfemaß über einige Pixel glätten (skaliert mit der Bildgröße).
         sigma = max(1.5, Float(max(width, height)) / 2500)
-        let cb = ctx.queue.makeCommandBuffer()!
-        for t in acc + wsum { ctx.dispatch(cb, "clear", [t]) }
-        cb.commit()
+        pyramid.clear()
     }
 
     func add(_ image: MTLTexture, _ cb: MTLCommandBuffer) {
-        gauss[0] = image
+        pyramid.gauss[0] = image
         ctx.dispatch(cb, "focusMeasure", [image, measure])
         let r = Int((sigma * 3).rounded(.up))
-        ctx.dispatch(cb, "blur1", [measure, tmp]) { e in e.set(SIMD2<Int32>(1, 0), 0); e.set(Int32(r), 1); e.set(self.sigma, 2) }
-        ctx.dispatch(cb, "blur1", [tmp, measure]) { e in e.set(SIMD2<Int32>(0, 1), 0); e.set(Int32(r), 1); e.set(self.sigma, 2) }
-        ctx.dispatch(cb, "focusWeight", [measure, image, weights[0]]) { $0.set(self.power, 0) }
-        for k in 1..<gauss.count {
-            ctx.dispatch(cb, "pyrDown", [gauss[k - 1], gauss[k]])
-            ctx.dispatch(cb, "pyrDown", [weights[k - 1], weights[k]])
-        }
-        let top = gauss.count - 1
-        for k in 0...top {
-            let next = k < top ? gauss[k + 1] : gauss[k]
-            ctx.dispatch(cb, "accumulateLevel", [gauss[k], next, weights[k], acc[k], wsum[k]], grid: acc[k]) {
-                $0.set(Int32(k == top ? 1 : 0), 0)
-            }
-        }
+        ctx.blur(cb, measure, tmp: tmp, radius: Int32(r), sigma: sigma)
+        ctx.dispatch(cb, "focusWeight", [measure, image, pyramid.weights[0]]) { $0.set(self.power, 0) }
+        pyramid.accumulate(cb)
     }
 
-    func finish(_ cb: MTLCommandBuffer) -> MTLTexture {
-        let top = acc.count - 1
-        var coarser = acc[top]
-        for k in stride(from: top, through: 0, by: -1) {
-            let out = ctx.makeTexture(acc[k].width, acc[k].height, .rgba16Float)
-            ctx.dispatch(cb, "collapseLevel", [acc[k], wsum[k], coarser, out]) { $0.set(Int32(k == top ? 1 : 0), 0) }
-            coarser = out
-        }
-        return coarser
-    }
+    func finish(_ cb: MTLCommandBuffer) -> MTLTexture { pyramid.collapse(cb) }
 }
 
 /// Mittelwert-Stapel (simulierte Langzeitbelichtung).

@@ -26,6 +26,29 @@ final class LightEngineCacheTests: XCTestCase {
         XCTAssertFalse(second === first, "andere Basis darf nicht das alte Ergebnis liefern")
     }
 
+    /// Beim Bedienen der obersten Ebene bleibt alles darunter gespeichert. Der Schlüssel darf dafür nicht von der
+    /// (zufälligen) Reihenfolge im JSON abhängen: Sonst wurde bei etwa jedem zweiten Schritt alles neu gerechnet.
+    func testLayersBelowStayCachedWhileEditing() throws {
+        let ctx = MetalContext.shared
+        let engine = LightEngine(context: ctx)
+        let base = texture(ctx, value: 0.4)
+        var below = Adjustment(kind: .local)
+        below.local.contrast = 20
+        below.levels.gamma = 1.2
+        var top = Adjustment(kind: .local)
+        top.local.exposure = 0.3
+        _ = try engine.apply(base, [below, top], editing: top.id)
+        let cached = try XCTUnwrap(engine.prefix?.tex)
+        for k in 1...60 {
+            top.local.exposure = 0.3 + Double(k) * 0.01
+            _ = try engine.apply(base, [below, top], editing: top.id)
+            XCTAssertTrue(engine.prefix?.tex === cached, "Schritt \(k): Ebenen darunter unverändert, trotzdem neu gerechnet")
+        }
+        below.local.contrast = 30
+        _ = try engine.apply(base, [below, top], editing: top.id)
+        XCTAssertFalse(engine.prefix?.tex === cached, "geänderte Ebene darunter muss neu gerechnet werden")
+    }
+
     func testSkyCacheKeepsBaseAlive() throws {
         let ctx = MetalContext.shared
         let engine = LightEngine(context: ctx)

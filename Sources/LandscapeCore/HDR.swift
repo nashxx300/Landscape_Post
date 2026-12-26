@@ -19,6 +19,7 @@ kernel void hdrAccumulate(texture2d<float, access::read>       src [[texture(0)]
                           texture2d<float, access::read_write> acc [[texture(1)]],
                           texture2d<float, access::read>       ref [[texture(2)]],
                           constant float4 &p [[buffer(0)]],
+                          constant float &faded [[buffer(1)]],
                           uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= acc.get_width() || gid.y >= acc.get_height()) return;
     float4 c = src.read(gid);
@@ -31,6 +32,8 @@ kernel void hdrAccumulate(texture2d<float, access::read>       src [[texture(0)]
     float highSockel   = smoothstep(0.5 * p.y, 0.9 * p.y, mx) * (1e-4 * p.x);
     float w = smoothstep(0.002, 0.03, L) * (1.0 - smoothstep(0.8 * p.y, 0.98 * p.y, mx))
             + shadowSockel + highSockel;
+    // Ab Rechenart 3 bleicht das Dekodieren Werte über Weiß aus: die echte Farbe hat dann eine dunklere Aufnahme.
+    if (faded > 0.5) w *= 1.0 - 0.99 * smoothstep(1.0, 1.5, mx);
     // Deghosting nur im sauber belichteten Vordergrund/Mittelton der hellsten Referenzaufnahme
     // (weich ausgeblendet ab 25 % bis 55 %, damit helle Wolken/Himmel nahtlos HDR-gemischt bleiben).
     if (abs(p.x - p.w) > 1e-4) {
@@ -86,8 +89,9 @@ extension CompositeEngine {
         var deghostTL = Layer(frameID: deghostFrame.id)
         deghostTL.matrix = deghostMember?.matrix ?? [1, 0, 0, 0, 1, 0, 0, 0, 1]
         deghostTL.nudge = l.nudge
-        deghostTL.localWarp = isBase ? nil : l.localWarp
-        let deghostLin = warp(deghostDec.texture, deghostTL)
+        let warpField = isBase ? nil : l.effectiveWarp
+        deghostTL.localWarp = warpField
+        let deghostLin = placed(deghostDec.texture, deghostTL, p)
         let deghostClip = clipThreshold(deghostDec.texture)
         let gains = memberFrames.allSatisfy({ $0.info.exposureValue != nil })
             ? [:] : try measuredGains(members, mid: midFrame, l, p, isBase: isBase, decode: decode)
@@ -95,6 +99,7 @@ extension CompositeEngine {
             gains[f.id] ?? Float(pow(2, (f.info.exposureValue ?? refEV) - refEV + f.adjust.exposure - midFrame.adjust.exposure))
         }
         let deghostK = gain(deghostFrame)
+        let darkestK = memberFrames.map { gain($0) }.max() ?? 1
 
         for m in members {
             guard let f = p.frame(m.frameID) else { continue }
@@ -109,23 +114,40 @@ extension CompositeEngine {
                 var tl = Layer(frameID: m.frameID)
                 tl.matrix = m.matrix
                 tl.nudge = l.nudge
-                tl.localWarp = isBase ? nil : l.localWarp
-                lin = warp(d.texture, tl)
+                tl.localWarp = warpField
+                lin = placed(d.texture, tl, p)
                 clip = clipThreshold(d.texture)
             }
             let k = gain(f)
             cb = ctx.queue.makeCommandBuffer()!
             ctx.dispatch(cb, "hdrAccumulate", [lin, acc, deghostLin], grid: acc) {
                 $0.set(SIMD4<Float>(k, clip, deghostClip, deghostK), 0)
+                $0.set(Float((p.develop.process ?? 1) >= 3 && p.hasReserve && k < darkestK * 0.9 ? 1 : 0), 1)
             }
             cb.commit(); cb.waitUntilCompleted()
         }
+        return try developMerged(acc, scale: scale, frame: midFrame, p)
+    }
+
+    /// Das Verschieben lässt einen 2 px breiten Rand weg. Liegen alle Aufnahmen unverschoben (Stativ), bliebe er
+    /// im Ergebnis schwarz: ab Rechenart 3 werden unverschobene Aufnahmen direkt übernommen.
+    private func placed(_ tex: MTLTexture, _ t: Layer, _ p: Project) -> MTLTexture {
+        if (p.develop.process ?? 1) >= 3, t.matrix == Layer.identity, t.nudge == [0, 0], t.localWarp == nil,
+           tex.width == width, tex.height == height {
+            return tex
+        }
+        return warp(tex, t)
+    }
+
+    /// Summen normieren und wie eine Aufnahme entwickeln.
+    private func developMerged(_ acc: MTLTexture, scale: Float, frame: Frame, _ p: Project) throws -> MTLTexture {
         let merged = ctx.makeTexture(width, height)
-        cb = ctx.queue.makeCommandBuffer()!
+        let cb = ctx.queue.makeCommandBuffer()!
         ctx.dispatch(cb, "hdrResolve", [acc, merged])
-        let img = developer.prepare(merged, scale: scale, cb)
+        let img = developer.prepare(merged, scale: scale, reserve: p.hasReserve,
+                                    process: p.develop.process ?? 1, veil: p.develop.dehaze != 0, cb)
         // Die Faktoren sind relativ zur mittleren Belichtung; deren Korrektur (Angleichen) gilt für das Ergebnis.
-        let out = developer.develop(img, p.develop, frame: midFrame, cb)
+        let out = developer.develop(img, p.develop, frame: frame, cb)
         cb.commit(); cb.waitUntilCompleted()
         if let e = cb.error { throw LPError.message(tr("GPU-Fehler: \(e.localizedDescription)")) }
         return out
@@ -136,13 +158,14 @@ extension CompositeEngine {
     /// Belichtungsdaten; fehlt eine Aufnahme hier, gilt der Faktor aus den EXIF-Daten.
     func measuredGains(_ members: [StackMember], mid: Frame, _ l: Layer, _ p: Project, isBase: Bool,
                        decode: (Frame) throws -> DecodedImage) throws -> [UUID: Float] {
+        let warpField = isBase ? nil : l.effectiveWarp
         func sample(_ m: StackMember) throws -> (lum: [Float], clip: Float)? {
             guard let f = p.frame(m.frameID) else { return nil }
             let d = try decode(f)
             var tl = Layer(frameID: m.frameID)
             tl.matrix = m.matrix
             tl.nudge = l.nudge
-            tl.localWarp = isBase ? nil : l.localWarp
+            tl.localWarp = warpField
             let s = ctx.readSmall(warp(d.texture, tl), maxSide: 512)
             let clip = max(s.data.map { max($0.x, $0.y, $0.z) }.max() ?? 1, 0.05)
             // Ränder, die die Aufnahme nach dem Ausrichten nicht abdeckt, und ausgefressene Pixel zählen nicht.

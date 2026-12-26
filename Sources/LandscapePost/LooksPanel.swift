@@ -41,8 +41,10 @@ struct LooksPanel: View {
         let active = layers.lookGroup
         Panel(tr("Looks"), icon: "camera.filters", id: "tool.looks",
               help: tr("Fertige Bearbeitungen als Ebenengruppe über deiner Entwicklung. Die Stärke ist die Deckkraft der Gruppe; in „Ebenen & Masken“ lässt sich jede Ebene darin ändern. Eigene Looks nehmen alle Ebenen des Bildes mit, außer gemalten Masken, Malebenen und Reparaturen."),
+              expanded: false,
               modified: active != nil,
               reset: { edit { $0.removeLook() } },
+              summary: active.map { store.library.look($0.lookID)?.name ?? Adjustment.shownName($0.name) },
               accessory: {
             IconButton("plus", tr("Ebenen dieses Bildes als Look sichern …")) { saveOwn() }
                 .disabled(store.unreadable || !canSave)

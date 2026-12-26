@@ -125,7 +125,7 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .cullCard: tr("Karte sichten …")
         case .cullFolder: tr("Ordner sichten …")
         case .importPhotos: tr("Importieren …")
-        case .moveToSelects: tr("Nach Auswahl verschieben")
+        case .moveToSelects: tr("Nach „Beste“ verschieben")
         case .moveToTrash: tr("In den Session-Papierkorb")
         case .newAlbum: tr("Neues Album …")
         case .newSmartAlbum: tr("Neues intelligentes Album …")
@@ -180,7 +180,7 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .toolLinear: "rectangle.tophalf.inset.filled"
         case .toolRadial: "circle.dashed"
         case .toolPipette: "eyedropper"
-        case .toolWhiteBalancePipette: "eyedropper.halffull"
+        case .toolWhiteBalancePipette: "thermometer.sun"
         case .toolSelect: "wand.and.sparkles"
         case .toolRepair: "bandage"
         case .toolCrop: "crop"
@@ -267,7 +267,7 @@ public enum CommandID: String, CaseIterable, Sendable {
         case .toggleClipping: [KeyShortcut("j")]
         case .toggleMaskOverlay: [KeyShortcut("\\")]
         case .toggleDifference: [KeyShortcut("d")]
-        case .toggleSource: [KeyShortcut("q")]
+        case .toggleSource: [KeyShortcut("s")]
         case .toggleAlign: [KeyShortcut("a")]
         // Wie die Farbetiketten in Sichten: 6 Rot, 7 Gelb, 8 Grün.
         case .statusRejected: [KeyShortcut("6")]
@@ -357,7 +357,7 @@ public enum CommandID: String, CaseIterable, Sendable {
     /// Tooltip für Knöpfe: Name, dahinter das Kürzel, z. B. „In neue Gruppe (⌘G)“.
     public var tooltip: String { title + hint }
 
-    /// Befehle zu einer Taste (mehrere möglich: Q ist in Kombinieren „Aufnahme allein“, sonst „Reparieren“).
+    /// Befehle zu einer Taste (mehrere möglich: X heißt in Sichten „Ablehnen“, sonst „Farbe tauschen“).
     public static func matching(_ key: String, _ modifiers: KeyShortcut.Modifiers) -> [CommandID] {
         matching(key, typed: key, modifiers)
     }
@@ -410,8 +410,9 @@ extension CommandID {
         switch self {
         case .toolBrush, .toolErase, .toolHand, .brushSmaller, .brushLarger, .swapColor, .toggleBefore,
              .toggleMask, .toggleMaskBlackWhite: [.develop, .combine, .light]
+        case .statusDone, .statusInProgress, .statusRejected: [.develop, .combine, .light, .export]
         case .toolLinear, .toolRadial, .toolPipette, .toolWhiteBalancePipette, .toolSelect, .toolRepair, .toolCrop, .toolStraighten,
-             .toggleSplit, .toggleClipping, .statusDone, .statusInProgress, .statusRejected,
+             .toggleSplit, .toggleClipping,
              .newEmptyLayer, .newFilledLayer, .newRepairLayer, .newGroup, .newSkyLayer, .newNonSkyLayer, .newSubjectLayer,
              .newBackgroundLayer, .groupLayer, .ungroupLayer, .duplicateLayer, .duplicateLayerInverted, .deleteLayer,
              .layerUp, .layerDown, .selectBackground, .toggleFilmstrip: [.develop, .light]

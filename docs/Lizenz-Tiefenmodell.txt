@@ -1,0 +1,10 @@
+Depth Anything V2 Small (DepthAnythingV2SmallF16.mlmodelc)
+
+Urheber:  Depth Anything V2 – Lihe Yang et al., 2024; Core-ML-Fassung von Apple
+Lizenz:   Apache License, Version 2.0
+          https://www.apache.org/licenses/LICENSE-2.0
+          Voller Text: LICENSE-2.0.txt in diesem Ordner (im Quelltext docs/Lizenz-Apache-2.0.txt)
+Quelle:   https://huggingface.co/apple/coreml-depth-anything-v2-small
+          https://github.com/DepthAnything/Depth-Anything-V2
+
+Das Modell wird unverändert mitgeliefert, nur mit coremlcompiler übersetzt.

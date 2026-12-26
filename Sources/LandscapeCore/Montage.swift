@@ -72,7 +72,8 @@ extension MetalContext {
     /// Freistellmaske des Hauptmotivs in Koordinaten von `t`; nil, wenn Vision keins findet.
     /// Kleine Motive (Schiff auf dem Meer) erkennt die Freistellung im ganzen Bild nicht: dann zuerst die
     /// auffälligsten Stellen suchen und dort freistellen.
-    public func subjectMask(_ t: MTLTexture, maxSide: Int) throws -> MTLTexture? {
+    /// `moreAnimals` (ab Rechenart 3): Vision nimmt oft nur eines von mehreren Tieren, dann kommen weitere dazu.
+    public func subjectMask(_ t: MTLTexture, maxSide: Int, moreAnimals: Bool = false) throws -> MTLTexture? {
         let cb = queue.makeCommandBuffer()!
         let small = downscale(t, maxSide: maxSide, cb)
         let s8 = display8(small, cb)
@@ -113,9 +114,117 @@ extension MetalContext {
             }
         }
         guard found, let data = gray.data else { return nil }
-        let bytes = [UInt8](UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: W * H))
+        var bytes = [UInt8](UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: W * H))
         guard bytes.contains(where: { $0 > 127 }) else { return nil }
+        if moreAnimals {
+            // Auf hellem Gefieder hat die Freistellung in voller Größe mitunter kästchenförmige Löcher, verkleinert nicht:
+            // Löcher daraus füllen, nur dicht am schon Gefundenen.
+            if let half = Self.halved(img), try cutout(half, into: CGRect(x: 0, y: 0, width: W, height: H)) {
+                let other = UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: W * H)
+                let near = Self.dilate(bytes.map { $0 > 127 }, W, H, radius: max(W, H) / 60)
+                for i in 0..<(W * H) where near[i] { bytes[i] = max(bytes[i], other[i]) }
+            }
+            try Self.addAnimals(to: &bytes, of: img)
+        }
         return mask8Texture(bytes, W, H)
+    }
+
+    private static func halved(_ img: CGImage) -> CGImage? {
+        let w = max(img.width / 2, 1), h = max(img.height / 2, 1)
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        c?.interpolationQuality = .high
+        c?.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return c?.makeImage()
+    }
+
+    /// Zweiter Durchgang: die gefundenen Motive übermalen und erneut freistellen. Was dabei neu auftaucht, kommt dazu,
+    /// wenn es groß genug ist (ein Viertel des bisherigen Motivs) und als Tier erkannt wird – nicht Geäst oder Boden.
+    private static func addAnimals(to mask: inout [UInt8], of img: CGImage) throws {
+        let w = img.width, h = img.height
+        let covered = dilate(mask.map { $0 > 60 }, w, h, radius: max(w, h) / 200)
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let painted: CGImage? = rgba.withUnsafeMutableBytes { buffer in
+            guard let c = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  let px = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var sum = SIMD3<Int>(), n = 0
+            for i in 0..<(w * h) where !covered[i] {
+                sum &+= SIMD3(Int(px[i * 4]), Int(px[i * 4 + 1]), Int(px[i * 4 + 2])); n += 1
+            }
+            let mean = sum / max(n, 1)
+            for i in 0..<(w * h) where covered[i] {
+                px[i * 4] = UInt8(mean.x); px[i * 4 + 1] = UInt8(mean.y); px[i * 4 + 2] = UInt8(mean.z)
+            }
+            return c.makeImage()
+        }
+        guard let painted else { return }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: painted)
+        try handler.perform([request])
+        guard let result = request.results?.first, !result.allInstances.isEmpty else { return }
+        let buffer = try result.generateScaledMaskForImage(forInstances: result.allInstances, from: handler)
+        guard let cg = CIContext().createCGImage(CIImage(cvPixelBuffer: buffer),
+                                                 from: CGRect(x: 0, y: 0, width: w, height: h),
+                                                 format: .L8, colorSpace: CGColorSpaceCreateDeviceGray()) else { return }
+        var second = [UInt8](repeating: 0, count: w * h)
+        second.withUnsafeMutableBytes {
+            CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        let minimum = mask.lazy.filter { $0 > 127 }.count / 4
+        var open = second.indices.map { second[$0] > 127 && !covered[$0] }
+        for start in open.indices where open[start] {
+            var part = [start], next = 0
+            var x0 = w, y0 = h, x1 = 0, y1 = 0
+            open[start] = false
+            while next < part.count {
+                let i = part[next], x = i % w, y = i / w
+                next += 1
+                x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)
+                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                    where nx >= 0 && ny >= 0 && nx < w && ny < h && open[ny * w + nx] {
+                    open[ny * w + nx] = false
+                    part.append(ny * w + nx)
+                }
+            }
+            // Mit etwas Umfeld beurteilen (wie `findSubject`): eng zugeschnitten sieht Gefieder wie Laub aus.
+            let side = CGFloat(max(x1 - x0, y1 - y0)) * 1.4
+            let square = CGRect(x: CGFloat(x0 + x1) / 2 - side / 2, y: CGFloat(y0 + y1) / 2 - side / 2,
+                                width: side, height: side)
+                .intersection(CGRect(x: 0, y: 0, width: w, height: h)).integral
+            guard part.count >= max(minimum, 64), let crop = img.cropping(to: square) else { continue }
+            let classify = VNClassifyImageRequest()
+            try VNImageRequestHandler(cgImage: crop).perform([classify])
+            let animals = ["animal", "bird"]
+            guard (classify.results ?? []).contains(where: { animals.contains($0.identifier) && $0.confidence >= 0.3 })
+            else { continue }
+            // Bis an das erste Motiv heran (der übermalte Saum dazwischen gehört dazu).
+            var own = [Bool](repeating: false, count: w * h)
+            for i in part { own[i] = true }
+            let grown = dilate(own, w, h, radius: max(w, h) / 200 + 1)
+            for i in 0..<(w * h) where grown[i] { mask[i] = max(mask[i], second[i]) }
+        }
+    }
+
+    /// Maske um `radius` Pixel weiten (quadratisch).
+    private static func dilate(_ on: [Bool], _ w: Int, _ h: Int, radius: Int) -> [Bool] {
+        var rows = on
+        for y in 0..<h {
+            for x in 0..<w where on[y * w + x] {
+                for k in max(x - radius, 0)...min(x + radius, w - 1) { rows[y * w + k] = true }
+            }
+        }
+        var out = rows
+        for y in 0..<h {
+            for x in 0..<w where rows[y * w + x] {
+                for k in max(y - radius, 0)...min(y + radius, h - 1) { out[k * w + x] = true }
+            }
+        }
+        return out
     }
 
     /// 8-Bit-Maske (Zeilen von oben) als r16Float-Textur.

@@ -79,6 +79,7 @@ extension CompositeEngine {
             return out
         }
         let skyWeight = try s.skyOnly == true ? p.frame(l.frameID).map { try nightMask($0, p, decode: decode) } : nil
+        let warpField = isBase ? nil : l.effectiveWarp
         func aligned(_ m: StackMember) throws -> MTLTexture {
             guard let f = p.frame(m.frameID) else { throw LPError.message(tr("Stapel: Aufnahme fehlt")) }
             let d = try decode(f)
@@ -89,7 +90,7 @@ extension CompositeEngine {
             var tl = Layer(frameID: m.frameID)
             tl.matrix = m.matrix
             tl.nudge = l.nudge
-            tl.localWarp = isBase ? nil : l.localWarp
+            tl.localWarp = warpField
             // Referenz der Basis: unverändert übernehmen (kein Randverlust durch Interpolation).
             if isBase && tl.matrix == Layer.identity && tl.nudge == [0, 0] && t.width == width && t.height == height {
                 return t
@@ -154,7 +155,7 @@ extension CompositeEngine {
         // nur, wo sie hinreichen – kein Randverlust.
         if s.skyOnly == true && l.matrix == Layer.identity && l.nudge == [0, 0] { return [] }
         // Unverschobene Aufnahmen (Stativ) decken das ganze Bild ab.
-        return s.members.filter { $0.included && !($0.matrix == Layer.identity && l.nudge == [0, 0]) }.map { m in
+        return s.members.filter { $0.included && (l.hasMesh || !($0.matrix == Layer.identity && l.nudge == [0, 0])) }.map { m in
             var tl = l
             tl.matrix = m.matrix
             return normalizedMatrix(tl)
@@ -320,27 +321,7 @@ extension CompositeEngine {
         let w = v.w, h = v.h
         let m = v.data.map { Double($0.x) }
         // Breitester Pfad vom oberen Rand: conn = max über Wege (min der Maske entlang des Weges).
-        var conn = [Double](repeating: 0, count: w * h)
-        for x in 0..<w { conn[x] = m[x] }
-        for _ in 0..<60 {
-            var changed = false
-            for pass in 0..<2 {
-                let ys = pass == 0 ? Array(0..<h) : Array((0..<h).reversed())
-                let xs = pass == 0 ? Array(0..<w) : Array((0..<w).reversed())
-                for y in ys {
-                    for x in xs {
-                        let i = y * w + x
-                        var best = conn[i]
-                        if x > 0 { best = max(best, min(m[i], conn[i - 1])) }
-                        if x < w - 1 { best = max(best, min(m[i], conn[i + 1])) }
-                        if y > 0 { best = max(best, min(m[i], conn[i - w])) }
-                        if y < h - 1 { best = max(best, min(m[i], conn[i + w])) }
-                        if best > conn[i] + 1e-6 { conn[i] = best; changed = true }
-                    }
-                }
-            }
-            if !changed { break }
-        }
+        let conn = MetalContext.widestPathFromTop(m, w, h, maxPasses: 60)
         var f = conn.map { c -> Float in
             let t = min(max((c - 0.3) / 0.35, 0), 1)
             return Float(t * t * (3 - 2 * t))
@@ -357,9 +338,7 @@ extension MetalContext {
         let cb = queue.makeCommandBuffer()!
         let small = downscale(tex, maxSide: maxSide, cb)
         let shared = makeTexture(small.width, small.height, small.pixelFormat, storage: .shared)
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: small, to: shared)
-        b.endEncoding()
+        encodeCopy(cb, small, to: shared)
         cb.commit(); cb.waitUntilCompleted()
         return (shared.width, shared.height, readFloats(shared))
     }
@@ -367,18 +346,25 @@ extension MetalContext {
     /// Verkleinerte Kopie als RGBA-Float (für Werkzeuge außerhalb des Kerns).
     public func readSmallPublic(_ tex: MTLTexture, maxSide: Int) -> [SIMD4<Float>] { readSmall(tex, maxSide: maxSide).data }
 
-    /// Liest eine geteilte Textur (rgba16Float, r16Float, r32Float) als RGBA-Float.
+    /// Liest eine geteilte Textur (rgba16Float, rgba32Float, r16Float, r32Float) als RGBA-Float.
     func readFloats(_ t: MTLTexture) -> [SIMD4<Float>] {
         let w = t.width, h = t.height, n = w * h
         switch t.pixelFormat {
         case .rgba16Float:
             var buf = [Float16](repeating: 0, count: n * 4)
             t.getBytes(&buf, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
-            return (0..<n).map { SIMD4(Float(buf[$0 * 4]), Float(buf[$0 * 4 + 1]), Float(buf[$0 * 4 + 2]), Float(buf[$0 * 4 + 3])) }
+            return (0..<n).map { i -> SIMD4<Float> in
+                let o = i * 4
+                return SIMD4<Float>(Float(buf[o]), Float(buf[o + 1]), Float(buf[o + 2]), Float(buf[o + 3]))
+            }
         case .r16Float:
             var buf = [Float16](repeating: 0, count: n)
             t.getBytes(&buf, bytesPerRow: w * 2, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
             return buf.map { SIMD4(Float($0), 0, 0, 1) }
+        case .rgba32Float:
+            var buf = [SIMD4<Float>](repeating: .zero, count: n)
+            t.getBytes(&buf, bytesPerRow: w * 16, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            return buf
         default:
             var buf = [Float](repeating: 0, count: n)
             t.getBytes(&buf, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)

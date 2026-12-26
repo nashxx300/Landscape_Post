@@ -48,8 +48,9 @@ final class ShortcutTests: XCTestCase {
 
     func testGleicheTasteInVerschiedenenStationen() {
         let s = ShortcutStore(defaults: nil)
-        // Q: Reparieren in Licht & Farbe, Aufnahme allein in Kombinieren; X: Farbe tauschen und in Sichten Ablehnen.
-        XCTAssertTrue(s.matching([key("q")], in: .light) == [.toolRepair] && s.matching([key("q")], in: .combine) == [.toggleSource])
+        // Q: nur Reparieren; S: Aufnahme allein in Kombinieren; X: Farbe tauschen und in Sichten Ablehnen.
+        XCTAssertTrue(s.matching([key("q")], in: .light) == [.toolRepair] && s.matching([key("q")], in: .combine).isEmpty)
+        XCTAssertTrue(s.matching([key("s")], in: .combine) == [.toggleSource])
         XCTAssertTrue(s.matching([key("x")], in: .library) == [.reject] && s.matching([key("x")], in: .light) == [.swapColor])
         XCTAssertTrue(s.conflicts(key("l"), for: .toggleDifference).isEmpty)
         // Mit ⌘ gilt eine Taste überall.
@@ -65,6 +66,8 @@ final class ShortcutTests: XCTestCase {
         for c in CommandID.allCases { for k in s.shortcuts(c) { XCTAssertTrue(s.conflicts(k, for: c).isEmpty, "\(c) \(k.display)") } }
         XCTAssertTrue([.toolBrush, .toolRepair, .toolErase].allSatisfy { !s.isCustom($0) })
         // Wer seine Taste abgegeben hat, bekommt sie erst mit dem eigenen Zurücksetzen wieder.
+        s.assign(key("s"), to: .toolErase)
+        s.reset(.toolErase)
         XCTAssertTrue(s.shortcuts(.toggleSource).isEmpty)
         s.reset(.toggleSource)
         XCTAssertTrue(s.custom.isEmpty)
@@ -132,6 +135,12 @@ final class ShortcutTests: XCTestCase {
         XCTAssertTrue(b.custom == a.custom && b.shortcuts(.toolRepair) == [key("b")] && b.shortcuts(.toolBrush).isEmpty && b.shortcuts(.reject).isEmpty)
         b.resetAll()
         XCTAssertTrue(d.dictionary(forKey: ShortcutStore.key) == nil)
+    }
+
+    /// S ist die neue Vorgabe für „Aufnahme allein“: Wer S schon selbst vergeben hat, behält seine Belegung.
+    func testNeueVorgabeVerdraengtKeineEigeneTaste() {
+        let c = ShortcutStore.cleaned(["toolBrush": ["s"]])
+        XCTAssertTrue(c[.toolBrush] == [key("s")] && c[.toggleSource] == [])
     }
 
     func testBeschaedigteEinstellungenSchadenNicht() {

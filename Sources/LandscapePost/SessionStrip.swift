@@ -30,13 +30,6 @@ final class SessionStripSettings {
     static let sizes = 50.0...240.0
 }
 
-extension LibraryModel {
-    /// Aufnahmen nach dem Filter (wie in Sichten).
-    var filteredPhotos: [PhotoInfo] {
-        filter.isActive ? photos.filter(passes) : photos
-    }
-}
-
 extension AppModel {
     /// Pfeiltaste beim Bearbeiten: im Session-Streifen ein Bild weiter und es bearbeiten (wie ein Klick darauf).
     /// ← → blättern, steht der Streifen seitlich auch ↑ ↓. Liefert false, wenn die Taste nicht dazugehört.
@@ -56,28 +49,59 @@ extension AppModel {
         return true
     }
 
-    /// Im Session-Streifen bzw. in der Galerie `d` Bilder weiter und das Bild bearbeiten.
+    /// Im Session-Streifen bzw. in der Galerie `d` Bilder weiter. In Entwickeln und Kombinieren wählt das innerhalb der
+    /// offenen Serie nur die Aufnahme; sonst wird das nächste Bild geöffnet.
     func stepSession(by d: Int) {
         let photos = library.filteredPhotos
         guard !photos.isEmpty else { return }
+        let keys = photos.map { SessionStrip.key($0.url) }
         let cur = Set((project?.frames ?? []).map { SessionStrip.key($0.url) })
-        let i = photos.firstIndex { cur.contains(SessionStrip.key($0.url)) }
+        let inVariant = keys.indices.filter { cur.contains(keys[$0]) }
+        let picksFrames = station == .develop || station == .combine
+        let i: Int?
+        if cur.count > 1, picksFrames {
+            let chosen = chosenFrame.map { SessionStrip.key($0) }
+            i = keys.indices.first { keys[$0] == chosen } ?? inVariant.first
+        } else {
+            // Ohne Wahl der Aufnahme (Licht & Farbe, Export) zählt die ganze Variante als ein Bild.
+            i = d > 0 ? inVariant.last : inVariant.first
+        }
         // Über den Rand: am ersten bzw. letzten Bild stehen bleiben (wichtig für ↑ ↓ in der Galerie).
         let j = i.map { min(max($0 + d, 0), photos.count - 1) } ?? (d > 0 ? 0 : photos.count - 1)
-        if j != i { stripMarked = []; editSingle(photos[j]) }
+        guard j != i else { return }
+        if cur.contains(keys[j]) {
+            if picksFrames { stripMarked = []; selectFrame(of: keys[j]) }
+        } else {
+            stripMarked = []
+            open(photos[j])
+        }
+    }
+
+    /// Gewählte Aufnahme der offenen Variante: `currentFrame`, sonst die Basis.
+    var chosenFrame: URL? {
+        guard let frames = project?.frames else { return nil }
+        if let c = currentFrame.map({ SessionStrip.key($0) }), let f = frames.first(where: { SessionStrip.key($0.url) == c }) {
+            return f.url
+        }
+        return (frames.first { $0.role == .base } ?? frames.first)?.url
+    }
+
+    private func selectFrame(of key: String) {
+        if let f = project?.frames.first(where: { SessionStrip.key($0.url) == key }) { selectFrame(f.url) }
     }
 
     /// Klick in den Streifen: ⌘ markiert ein Bild zusätzlich (oder nimmt es weg), ⇧ markiert alle bis zum offenen
-    /// Bild – Ziele für „Anpassungen anwenden“. Ohne Sondertaste wird das Bild bearbeitet.
-    func clickSessionStrip(_ p: PhotoInfo, open: Bool) {
+    /// Bild – Ziele für „Anpassungen anwenden“. Ohne Sondertaste wird bei einer Serie die Aufnahme gewählt, ein Bild
+    /// außerhalb der offenen Variante wird geöffnet.
+    func clickSessionStrip(_ p: PhotoInfo) {
         let mods = NSEvent.modifierFlags
         let k = SessionStrip.key(p.url)
+        let cur = Set((project?.frames ?? []).map { SessionStrip.key($0.url) })
         if mods.contains(.command) {
-            guard !open else { return }
+            guard !cur.contains(k) else { return }
             if stripMarked.remove(k) == nil { stripMarked.insert(k) }
         } else if mods.contains(.shift) {
             let photos = library.filteredPhotos
-            let cur = Set((project?.frames ?? []).map { SessionStrip.key($0.url) })
             guard let j = photos.firstIndex(where: { SessionStrip.key($0.url) == k }),
                   let i = photos.firstIndex(where: { cur.contains(SessionStrip.key($0.url)) }) else { return }
             for q in photos[min(i, j)...max(i, j)] where !cur.contains(SessionStrip.key(q.url)) {
@@ -85,8 +109,21 @@ extension AppModel {
             }
         } else {
             stripMarked = []
-            if !open { editSingle(p) }
+            if cur.contains(k) {
+                if cur.count > 1 { selectFrame(of: k) }
+            } else {
+                open(p)
+            }
         }
+    }
+
+    /// Rahmen im Streifen und in der Galerie: kräftig die gewählte Aufnahme, schwächer die übrigen der Serie.
+    /// Wo keine Aufnahme gewählt wird (Licht & Farbe, Export), gelten alle gleich.
+    var stripHighlight: (strong: Set<String>, weak: Set<String>) {
+        let cur = Set((project?.frames ?? []).map { SessionStrip.key($0.url) })
+        guard cur.count > 1, station == .develop || station == .combine, let c = chosenFrame else { return (cur, []) }
+        let strong: Set<String> = [SessionStrip.key(c)]
+        return (strong, cur.subtracting(strong))
     }
 }
 
@@ -126,8 +163,8 @@ struct WithSessionStrip<Content: View>: View {
     }
 }
 
-/// Bilder der Session (der in Sichten gezeigte Ordner oder das Album): Klick bearbeitet das Bild als Einzelbild,
-/// gibt es dafür schon eine Variante, geht diese auf.
+/// Bilder der Session (der in Sichten gezeigte Ordner oder das Album): Klick öffnet das Bild (`AppModel.open`),
+/// bei einer Aufnahme der offenen Serie wird nur sie gewählt.
 struct SessionStrip: View {
     @Bindable var app: AppModel
     @Bindable private var settings = SessionStripSettings.shared
@@ -234,18 +271,13 @@ struct SessionStrip: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Aufnahmen der offenen Variante (Einzelbild: genau eine).
-    private var current: Set<String> {
-        Set((app.project?.frames ?? []).map { Self.key($0.url) })
-    }
-
     /// Vergleich über den Pfad (Ordnerinhalte können relative URLs liefern, Varianten speichern absolute).
-    static func key(_ u: URL) -> String { u.standardizedFileURL.resolvingSymlinksInPath().path }
+    static func key(_ u: URL) -> String { VariantIndex.key(u) }
 
     private var strip: some View {
         let photos = lib.filteredPhotos
-        let cur = current
-        let first = photos.first { cur.contains(Self.key($0.url)) }?.url
+        let cur = app.stripHighlight
+        let first = photos.first { cur.strong.contains(Self.key($0.url)) }?.url
         return ScrollViewReader { proxy in
             Group {
                 if settings.edge == .bottom {
@@ -267,15 +299,16 @@ struct SessionStrip: View {
         }
     }
 
-    private func cells(_ photos: [PhotoInfo], _ cur: Set<String>) -> some View {
+    private func cells(_ photos: [PhotoInfo], _ cur: (strong: Set<String>, weak: Set<String>)) -> some View {
         // Vorschau in doppelter Punktgröße laden, in zwei Stufen, damit der Cache trifft.
         let px = settings.size > 140 ? 800 : 400
         return ForEach(photos, id: \.url) { p in
-            let selected = cur.contains(Self.key(p.url))
+            let selected = cur.strong.contains(Self.key(p.url))
+            let related = cur.weak.contains(Self.key(p.url))
             let marked = app.stripMarked.contains(Self.key(p.url))
             // Feste Zellen im Format 3:2 (Hochformat steht darin), damit das Rollen zum Bild genau trifft.
             let side = settings.size
-            SessionThumb(lib: lib, photo: p, size: px, selected: selected, marked: marked,
+            SessionThumb(lib: lib, photo: p, size: px, selected: selected, related: related, marked: marked,
                          width: settings.edge == .bottom ? side * 1.5 : side,
                          height: settings.edge == .bottom ? side : side / 1.5)
                 .tip(p.url.lastPathComponent)
@@ -285,7 +318,7 @@ struct SessionStrip: View {
                 .draggable(p.url) { ThumbnailImage(url: p.url, size: px).frame(width: 90, height: 60) }
                 .onTapGesture {
                     focused = true
-                    app.clickSessionStrip(p, open: selected && cur.count == 1)
+                    app.clickSessionStrip(p)
                 }
         }
     }
@@ -298,6 +331,8 @@ struct SessionThumb: View {
     let photo: PhotoInfo
     let size: Int
     let selected: Bool
+    /// Weitere Aufnahme der offenen Serie.
+    let related: Bool
     let marked: Bool
     let width: Double
     let height: Double
@@ -308,8 +343,9 @@ struct SessionThumb: View {
             .frame(width: width, height: height)
             .padding(3)
             .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(selected ? Color.accentColor : marked ? Color.accentColor.opacity(0.55) : .clear,
-                        lineWidth: selected ? 3 : 2))
+                .stroke(selected ? Color.accentColor : marked ? Color.accentColor.opacity(0.55)
+                            : related ? Color.accentColor.opacity(0.5) : .clear,
+                        style: StrokeStyle(lineWidth: selected ? 3 : 2, dash: related && !marked && !selected ? [5, 3] : [])))
             .overlay(alignment: .bottomLeading) {
                 if let c = Rating.color(r.label) {
                     Circle().fill(c).frame(width: 9, height: 9)

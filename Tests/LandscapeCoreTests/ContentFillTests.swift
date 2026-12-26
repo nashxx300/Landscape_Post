@@ -52,6 +52,38 @@ import Metal
         return l
     }
 
+    /// Maskenansicht einer Reparatur: das ausgebesserte Bild, rot nur an den Strichen, sonst unverändert.
+    func testMaskViewShowsTheRepairedImage() throws {
+        let light = try engine(), base = meadow()
+        var a = Adjustment(kind: .repair), s = stroke()
+        s.fill = light.contentFill(for: s, in: base)
+        a.repairs = [s]
+        let ctx = MetalContext.shared
+        func px(_ v: LightView) throws -> [SIMD4<Float>] { ctx.readSmallPublic(try light.apply(base, [a], view: v), maxSide: W) }
+        let inside = Int(spot.y) * W + Int(spot.x), outside = 40 * W + 60
+        let result = try px(.result), overlay = try px(.maskOverlay(a.id)), mask = try px(.maskOnly(a.id))
+        let want = result[inside] * 0.5 + SIMD4(0.8, 0.02, 0.02, 1) * 0.5
+        for c in 0..<3 {
+            XCTAssertEqual(overlay[inside][c], want[c], accuracy: 0.01, "Strich: ausgebessertes Bild, halb rot")
+            XCTAssertEqual(overlay[outside][c], result[outside][c], accuracy: 0.002, "neben dem Strich kein Rot")
+        }
+        XCTAssertGreaterThan(mask[inside].x, 0.95)
+        XCTAssertLessThan(mask[outside].x, 0.01)
+    }
+
+    /// Eine von selbst eingeblendete Maske verschwindet, sobald eine Reparatur-Ebene gewählt ist; mit M bleibt sie.
+    func testRepairLayerHidesAutomaticMask() {
+        for auto in MaskAutoDisplay.allCases {
+            var v = MaskVisibility(auto: auto)
+            v.selected(layer: true); v.edited()
+            v.selected(layer: true, repair: true)
+            XCTAssertEqual(v.shown, .image, "\(auto)")
+            v.toggle()
+            v.selected(layer: true, repair: true)
+            XCTAssertEqual(v.shown, .overlay, "\(auto): von Hand eingeschaltet")
+        }
+    }
+
     func testFillsWithRealTexture() throws {
         let light = try engine(), base = meadow(), clean = stats(meadow(spot: false))
         var s = stroke()
@@ -158,5 +190,12 @@ import Metal
             var a = Adjustment(kind: .repair); a.repairs = [s]
             _ = try engine().apply(meadow(), [a])
         }
+    }
+
+    /// Verfälschte Projektdatei: ein Maskenstrich ohne Punkte, dessen Maske kein Bild ist. Die Quellsuche stürzte daran ab.
+    func testSourceSearchSurvivesAnUnreadableMask() throws {
+        var s = RepairStroke(points: [], radius: 20, maskData: Data([1, 2, 3]))
+        s.offset = [0.1, 0.05]
+        XCTAssertEqual(try engine().findSource(for: s, in: meadow()), [0.1, 0.05])
     }
 }

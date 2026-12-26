@@ -47,7 +47,7 @@ public struct ExportRecipe: Codable, Identifiable, Equatable, Sendable {
     /// Eingebaute Rezepte für den ersten Start.
     public static let defaults: [ExportRecipe] = [
         ExportRecipe(name: tr("TIFF 16 Bit"), enabled: true),
-        ExportRecipe(name: tr("Druck"), format: .jpeg, colorSpace: .printRGB, quality: 0.95,
+        ExportRecipe(name: tr("Druck"), format: .jpeg, colorSpace: .adobeRGB, quality: 0.95,
                      sharpening: .print, folder: tr("Druck")),
         ExportRecipe(name: tr("Web"), format: .jpeg, colorSpace: .sRGB, longSide: 2048,
                      sharpening: .screen, folder: tr("Web")),

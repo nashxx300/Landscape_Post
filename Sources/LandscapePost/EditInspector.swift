@@ -103,6 +103,50 @@ extension View {
     }
 }
 
+// MARK: - Wirkt auf
+
+/// Ganz oben im Inspektor: worauf die Regler gerade wirken. Auf dem Hintergrund ändern sie die Entwicklung der ganzen
+/// Serie, auf einer Ebene nur diese – in Entwickeln gehört sie zur gewählten Aufnahme, in Licht & Farbe zum Composite.
+struct ScopeLine: View {
+    @Bindable var app: AppModel
+
+    /// Dateiname der gewählten Aufnahme (nur Entwickeln).
+    private var frameName: String? {
+        guard case .frame(let id) = app.lightUI.scope else { return nil }
+        return app.project?.frame(id)?.info.fileName
+    }
+
+    var body: some View {
+        if let p = app.project {
+            let light = app.lightUI
+            let series = p.frames.count > 1
+            let name = frameName
+            let onLayer = light.index(app) != nil
+            let single = p.frames.first?.info.fileName ?? p.name
+            let text = !series ? tr("Wirkt auf: \(single)")
+                : onLayer && name != nil ? tr("Wirkt auf: nur \(name ?? "")")
+                : tr("Wirkt auf: ganze Serie (\(p.frames.count))")
+            VStack(alignment: .leading, spacing: 1) {
+                Label(text, systemImage: series && !(onLayer && name != nil) ? "square.stack.3d.up" : "photo")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if series, !onLayer, let name {
+                    Text("Neue Ebenen und Looks: nur \(name)")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(.bar)
+            .tip(name != nil
+                 ? tr("Regler auf dem Hintergrund entwickeln die ganze Serie. Ebenen, Looks und „Nur diese Aufnahme“ gelten nur für die gewählte Aufnahme.")
+                 : tr("Regler auf dem Hintergrund entwickeln die ganze Serie, Ebenen und Looks liegen über dem fertigen Gesamtbild."))
+        }
+    }
+}
+
 // MARK: - Ebenen & Masken
 
 struct LayersPanel: View {
@@ -110,38 +154,10 @@ struct LayersPanel: View {
     @Bindable var model: LightModel
     @State private var renaming: UUID?
     @State private var showRefine = false
-    @State private var showBlendIf = false
-    /// Kanal im Blend-If-Fenster: 0 = Grau, 1…3 = Rot, Grün, Blau.
-    @State private var blendIfChannel = 0
 
     /// In Entwickeln gibt es Ebenen immer (auf der Aufnahme), in Licht & Farbe erst mit dem Composite.
     private var hasComposite: Bool { model.scope != .composite || !(app.project?.layers.isEmpty ?? true) }
     private var current: Adjustment? { model.index(app).flatMap { app.project?[edits: app.lightUI.scope][$0] } }
-
-    private var scopeBadge: some View {
-        let isComposite = model.scope == .composite
-        let target: String = {
-            if case .frame(let id) = model.scope,
-               let name = app.project?.frames.first(where: { $0.id == id })?.info.fileName {
-                return tr("\(name) (Einzelaufnahme)")
-            }
-            return tr("Gesamtbild (Composite)")
-        }()
-        return HStack(spacing: 5) {
-            Image(systemName: isComposite ? "square.stack.3d.up" : "photo")
-                .font(.system(size: 10))
-                .foregroundStyle(Color.accentColor)
-            Text("Ebenen auf: \(target)")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
-    }
 
     var body: some View {
         Panel(tr("Ebenen & Masken"), icon: "square.3.layers.3d", id: "tool.layers",
@@ -161,11 +177,11 @@ struct LayersPanel: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .tip(tr("Maske automatisch anzeigen"))
+                .accessibilityLabel(tr("Maske automatisch anzeigen"))
             }
         }) {
-            scopeBadge
             if hasComposite {
-                toolRow
+                if !missingTools.isEmpty { toolRow }
                 if model.tool == .select { AIModelInstallRow(model: .segment) }
                 header
                 list
@@ -198,31 +214,45 @@ struct LayersPanel: View {
         }
     }
 
-    // Werkzeuge und Himmel.
+    /// Werkzeuge, die die Leiste über dem Bild gerade nicht zeigt (ausgeblendet oder selbst angepasst): Nur diese
+    /// stehen hier noch, sonst gäbe es jedes zweimal.
+    private var missingTools: [LightTool] {
+        guard ViewElements.shared.toolbar else { return LightTool.allCases }
+        let shown = ToolLayout.shared.station(app.station).toolbarItems(app.station.stationID)
+            .compactMap { LightTool(rawValue: $0.rawValue) }
+        return LightTool.allCases.filter { !shown.contains($0) }
+    }
+
     private var toolRow: some View {
         HStack(spacing: 6) {
-            IconPicker(selection: $model.tool, items: LightTool.allCases.map { ($0, $0.symbol, $0.help) },
+            IconPicker(selection: $model.tool, items: missingTools.map { ($0, $0.symbol, $0.help) },
                        onChange: { model.pickCurve = false })
             Spacer(minLength: 0)
-            Menu {
-                CommandMenuItem(.newSkyLayer, app)
-                CommandMenuItem(.newNonSkyLayer, app)
-                Divider()
-                CommandMenuItem(.newSubjectLayer, app)
-                CommandMenuItem(.newBackgroundLayer, app)
-            } label: { Image(systemName: "cloud.sun") }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .tip(tr("Ebene auf Himmel oder Tier"))
         }
         .padding(.bottom, 2)
+    }
+
+    /// Ebene auf Himmel oder Tier.
+    private var skyMenu: some View {
+        Menu {
+            CommandMenuItem(.newSkyLayer, app)
+            CommandMenuItem(.newNonSkyLayer, app)
+            Divider()
+            CommandMenuItem(.newSubjectLayer, app)
+            CommandMenuItem(.newBackgroundLayer, app)
+        } label: { Image(systemName: "cloud.sun") }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .tip(tr("Ebene auf Himmel oder Tier"))
+        .accessibilityLabel(tr("Ebene auf Himmel oder Tier"))
     }
 
     private var header: some View {
         HStack(spacing: 4) {
             Text("Ebenen").font(.system(size: 11.5)).foregroundStyle(.secondary)
             addMenu
+            skyMenu
             Spacer()
             CommandIconButton(.layerUp, app)
             CommandIconButton(.layerDown, app)
@@ -249,6 +279,7 @@ struct LayersPanel: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .tip(tr("Ebene hinzufügen"))
+        .accessibilityLabel(tr("Ebene hinzufügen"))
     }
 
     private var list: some View {
@@ -289,6 +320,7 @@ struct LayersPanel: View {
             .buttonStyle(.borderless)
             .foregroundStyle(on ? Color.white : Color.accentColor)
             .tip("Ein/aus")
+            .accessibilityLabel(tr("Ein/aus"))
             if depth > 0 { Spacer().frame(width: CGFloat(depth) * 12) }
             if isGroup {
                 Button { model.toggleCollapsed(a.id, app) } label: {
@@ -297,6 +329,7 @@ struct LayersPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .tip(a.collapsed ? tr("Aufklappen") : tr("Zuklappen"))
+                .accessibilityLabel(a.collapsed ? tr("Aufklappen") : tr("Zuklappen"))
                 Image(systemName: a.collapsed ? "folder.fill" : "folder")
             }
             Image(systemName: maskSymbol(a))
@@ -390,13 +423,9 @@ struct LayersPanel: View {
                     .controlSize(.small)
                     .popover(isPresented: $showRefine, arrowEdge: .leading) { MaskRefine(app: app, layer: L.forMask).padding(14).frame(width: 320) }
             }
-            Button { showBlendIf.toggle(); if showBlendIf { model.maskEdited() } } label: {
-                Image(systemName: "circle.lefthalf.striped.horizontal")
-                    .foregroundStyle(a.blendIf.isDefault ? Color.primary : Color.accentColor)
-            }
-            .controlSize(.small)
-            .tip(tr("Blend If"))
-            .popover(isPresented: $showBlendIf, arrowEdge: .leading) { blendIf(a, L.forMask).padding(14).frame(width: 320) }
+            BlendIfButton(value: L.forMask.bind(\.blendIf), onOpen: { model.maskEdited() },
+                          onBegin: { app.checkpoint(); model.maskEdited() },
+                          onReset: { L.forMask.update { $0.blendIf = BlendIf() } })
         }
     }
 
@@ -443,27 +472,6 @@ struct LayersPanel: View {
         }
         .controlSize(.small)
         .fixedSize()
-    }
-
-    private func blendIf(_ a: Adjustment, _ L: LayerBinder) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Blend If").font(.headline)
-                Spacer()
-                IconButton("arrow.counterclockwise", tr("Zurücksetzen")) { L.update { $0.blendIf = BlendIf() } }
-            }
-            // Kanal; Punkt = Kanal verstellt.
-            Picker("", selection: $blendIfChannel) {
-                ForEach(0..<4, id: \.self) { c in
-                    Text(BlendIf.channels[c] + (a.blendIf.isSet(c) ? " •" : "")).tag(c)
-                }
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
-            .tip(SettingHelp.tooltip(tr("Kanal")))
-            let ch = blendIfChannel
-            BlendIfBar(title: tr("Diese Ebene"), values: L.bind(\.blendIf[this: ch]), onBegin: { app.checkpoint(); model.maskEdited() })
-            BlendIfBar(title: tr("Darunter liegende Ebene"), values: L.bind(\.blendIf[under: ch]), onBegin: { app.checkpoint(); model.maskEdited() })
-        }
     }
 }
 
@@ -543,244 +551,301 @@ struct SpecialLayerPanel: View {
 
     var body: some View {
         switch a.kind {
-        case .dodgeBurn:
-            Panel(tr("Dodge & Burn"), icon: "paintbrush", id: "tool.special.dodge",
-                  help: tr("Ineinanderkopieren, weicher Pinsel mit 8–11 %, mehrfach überstreichen. Weiß/Warmweiß hellt auf, Schwarz dunkelt ab (\(CommandID.swapColor.keyText) tauscht). Nur dort, wo Licht ist, und entlang der Führungslinien.")) {
-                HStack(spacing: 6) {
-                    IconPicker(selection: $model.tone, items: [(.white, "sun.max", tr("Aufhellen")),
-                                                              (.warm, "sun.max.fill", tr("Warm aufhellen")),
-                                                              (.black, "moon.fill", tr("Abdunkeln"))])
-                    IconToggle("eraser", tr("Radiergummi"), isOn: Binding { model.tool == .erase } set: { model.tool = $0 ? .erase : .brush })
-                    Spacer()
-                    IconButton("paintbrush.pointed", tr("Weicher Pinsel 10 %")) {
-                        model.tool = .brush; model.brush.hardness = 0; model.brush.opacity = 0.1
-                    }
-                }
-            }
-        case .glow:
-            Panel(tr("Glow"), icon: "sun.max", id: "tool.special.glow",
-                  help: tr("Radial\(CommandID.toolRadial.hint): Mitte setzen und ziehen = Größe. Ersetzt die klassischen vier „Weiches Licht“-Ebenen mit wachsendem Pinsel."),
-                  accessory: {
-                IconButton("scope", tr("Auf hellsten Punkt setzen")) {
-                    guard let base = model.output else { return }
-                    let c = app.light.brightestPoint(base)
-                    layer.update { $0.glow.centerX = c.x; $0.glow.centerY = c.y }
-                }
-            }) {
-                LabeledSlider(tr("Größe"), value: Binding { log(a.glow.size) } set: { v in layer.bind(\.glow.size).wrappedValue = exp(v) },
-                              range: log(0.005)...log(1), text: String(format: "%.0f %%", a.glow.size * 100), onBegin: { app.checkpoint() },
-                              help: SettingHelp.glowSize)
-                layer.slider(tr("Wachstum"), \.glow.spread, 1.2...5, format: "× %.1f")
-                IconRow("circle.circle", tr("Anzahl Kreise")) {
-                    Stepper("\(a.glow.count)", value: layer.bind(\.glow.count, checkpoint: true), in: 1...6).monospacedDigit()
-                    Spacer()
-                    ColorPicker("", selection: linearColor(\.glow.color), supportsOpacity: false).labelsHidden()
-                        .tip(tr("Farbe"))
-                }
-            }
-        case .vignette, .skyGradient, .depthMask:
-            Panel(a.kind.title, icon: a.kind.symbol, id: "tool.special.fill",
-                  help: a.kind == .vignette
-                    ? tr("Radialer Verlauf auf „Weiches Licht“. Radial\(CommandID.toolRadial.hint): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche.")
-                    : a.kind == .skyGradient ? tr("Verlauf auf „Weiches Licht“ von oben. Verlauf\(CommandID.toolLinear.hint): Linie ziehen.")
-                    : tr("Hellt die dunklen Felsen auf, ohne Himmel und Wasser zu verändern. Unter „Verfeinern …“ Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht\(CommandID.toggleMask.hint) nur die Felsen weiß sind.")) {
-                IconRow("paintpalette", tr("Farbe")) {
-                    ColorPicker("", selection: linearColor(\.fillColor), supportsOpacity: false).labelsHidden()
-                }
-            }
-        case .stars:
-            Panel(tr("Sterne entrauschen"), icon: "sparkles", id: "tool.special.stars",
-                  help: tr("Klassisch: Himmel weichzeichnen, bis kein Rauschen mehr zu sehen ist, ≈ 2,5 % monochromes Rauschen dazu, dann nur die Sterne per „Aufhellen“ zurück. Die Maske steht auf „Himmel“; Ränder an Felsen mit dem Radierer\(CommandID.toolErase.hint) nacharbeiten.")) {
-                layer.slider(tr("Weichzeichnen"), \.stars.blur, 5...150, format: "%.0f px")
-                layer.slider(tr("Rauschen"), \.stars.noise, 0...8, format: "%.1f %%")
-                layer.slider(tr("Sterne ab"), \.stars.threshold, 1...30, format: "%.0f")
-                layer.slider(tr("Aufhellen"), \.stars.boost, 0...100, format: "%.0f")
-            }
-        case .skyBackground:
-            Panel(tr("Lichtverschmutzung"), icon: "lightbulb.slash", id: "tool.special.skybg",
-                  help: tr("Schätzt den Himmelshintergrund als glatte Fläche (Sterne und die hellen Teile der Milchstraße zählen nicht) und zieht ihn ab: Lichtglocken von Orten und Farbverläufe verschwinden. Am besten als erste Ebene; die Maske steht auf „Himmel“.")) {
-                layer.slider(tr("Verlauf entfernen"), \.skyBackground.strength, 0...100, format: "%.0f %%")
-                layer.slider(tr("Farbstich entfernen"), \.skyBackground.neutral, 0...100, format: "%.0f %%")
-                IconRow("waveform.path", tr("Feinheit")) {
-                    Picker("", selection: Binding { Int(a.skyBackground.degree) } set: { v in
-                        app.checkpoint(); layer.update { $0.skyBackground.degree = Double(v) }
-                    }) {
-                        Text("Ebene").tag(1); Text("Gewölbt").tag(2); Text("Frei").tag(3)
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    .tip(SettingHelp.tooltip(tr("Feinheit")))
-                }
-            }
-        case .starReduce:
-            Panel(tr("Sterne verkleinern"), icon: "smallcircle.filled.circle", id: "tool.special.starreduce",
-                  help: tr("Minimumfilter durch eine Sternmaske: Sterne werden kleiner und treten zurück, die Milchstraße kommt besser heraus. Die Maske steht auf „Himmel“.")) {
-                layer.slider(tr("Wirkung"), \.starReduce.amount, 0...100, format: "%.0f %%")
-                layer.slider(tr("Sterngröße"), \.starReduce.size, 1...6, format: "%.1f px")
-                layer.slider(tr("Empfindlichkeit"), \.starReduce.threshold, 1...30, format: "%.0f")
-            }
-        case .group:
-            let list = app.project?[edits: app.lightUI.scope] ?? []
-            let n = list.descendants(of: a.id).count
-            Panel(tr("Gruppe"), icon: "folder", id: "tool.special.group",
-                  help: tr("Die Ebenen darin wirken zusammen, und Maske, Deckkraft, Füllmethode und Blend If der Gruppe gelten für ihr gemeinsames Ergebnis. So steuert eine Maske (Radial, Verlauf, Pinsel, Himmel …) mehrere Ebenen.")) {
-                HStack(spacing: 6) {
-                    Label(n == 1 ? "1 Ebene" : "\(n) Ebenen", systemImage: "square.3.layers.3d")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Neue Ebene darin") { model.addLayer(filled: true, app) }.controlSize(.small)
-                    IconButton("folder.badge.minus", tr("Gruppe auflösen")) { model.ungroupSelected(app) }
-                }
-            }
-        case .hueSat:
-            Panel(tr("Farbton/Sättigung"), icon: "drop.halffull", id: "tool.special.huesat",
-                  help: tr("„Färben“ tönt das Bild einfarbig, z. B. für warme Sepia- oder kühle Nachtstimmung.")) {
-                Toggle(isOn: Binding { a.hueSat.colorize } set: { v in
-                    layer.update { $0.hueSat.colorize = v; if v && $0.hueSat.saturation <= 0 { $0.hueSat.saturation = 25; $0.hueSat.hue = 35 } }
-                }) { Text("Färben") }
-                .toggleStyle(.checkbox)
-                .tip(SettingHelp.tooltip(tr("Färben")))
-                if a.hueSat.colorize {
-                    layer.slider(tr("Farbton"), \.hueSat.hue, 0...360, format: "%.0f°", help: SettingHelp.tintHue)
-                    layer.slider(tr("Sättigung"), \.hueSat.saturation, 0...100, format: "%.0f", help: SettingHelp.tintSaturation)
-                } else {
-                    layer.slider(tr("Farbton"), \.hueSat.hue, -180...180, format: "%+.0f°", help: SettingHelp.hueShift)
-                    layer.slider(tr("Sättigung"), \.hueSat.saturation, -100...100)
-                }
-                layer.slider(tr("Helligkeit"), \.hueSat.lightness, -100...100)
-            }
-        case .blackWhite:
-            Panel(tr("Schwarzweiß"), icon: "circle.righthalf.filled", id: "tool.special.bw",
-                  help: tr("Jede Farbe bekommt ihre eigene Helligkeit. Blautöne dunkler machen den Himmel dramatisch; mit „Luminanz“ oder geringer Deckkraft bleibt Farbe erhalten."),
-                  accessory: {
-                Menu {
-                    ForEach(BlackWhite.presets, id: \.0) { p in
-                        Button(p.0) { layer.update { $0.blackWhite.weights = p.1 } }
-                    }
-                } label: { Image(systemName: "slider.horizontal.below.square.and.square.filled") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .tip(tr("Vorgabe"))
-            }) {
-                ForEach(0..<6, id: \.self) { k in
-                    layer.slider(BlackWhite.names[k], (\Adjustment.blackWhite.weights).appending(path: \.[k]), -200...300,
-                                 format: "%.0f %%", help: SettingHelp.blackWhite(BlackWhite.names[k]))
-                }
-            }
-        case .gradientMap:
-            Panel(tr("Verlaufsumsetzung"), icon: "rectangle.lefthalf.inset.filled", id: "tool.special.gradient",
-                  help: tr("Die Helligkeit wird auf einen Farbverlauf umgesetzt. Auf „Weiches Licht“ oder „Farbe“ mit geringer Deckkraft eine feine Farbtönung (Split Toning), auf „Normal“ eine Duplex-Optik."),
-                  accessory: {
-                Menu {
-                    ForEach(GradientMap.presets, id: \.0) { p in
-                        Button(p.0) { layer.update { $0.gradientMap.colors = p.1 } }
-                    }
-                } label: { Image(systemName: "slider.horizontal.below.square.and.square.filled") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .tip(tr("Vorgabe"))
-            }) {
-                IconRow("paintpalette", tr("Farben")) {
-                    ForEach(0..<3, id: \.self) { k in
-                        ColorPicker("", selection: linearColor((\Adjustment.gradientMap.colors).appending(path: \.[k])),
-                                    supportsOpacity: false).labelsHidden()
-                            .tip([tr("Tiefen"), tr("Mitten"), tr("Lichter")][k])
-                    }
-                    Spacer()
-                    IconToggle("arrow.left.arrow.right", loc("Umkehren", context: "Verlauf"), isOn: layer.bind(\.gradientMap.reverse, checkpoint: true))
-                }
-                layer.slider(tr("Mitte"), \.gradientMap.midpoint, 5...95, format: "%.0f %%")
-            }
-        case .solidColor:
-            Panel(tr("Farbfläche"), icon: "square.fill", id: "tool.special.solid",
-                  help: tr("Volltonfarbe. Mit Füllmethode und Maske z. B. warmes Licht auf „Weiches Licht“, ein Farbfilter auf „Farbe“ oder Abdunkeln auf „Multiplizieren“.")) {
-                IconRow("paintpalette", tr("Farbe")) {
-                    ColorPicker("", selection: linearColor(\.fillColor), supportsOpacity: false).labelsHidden()
-                    Spacer()
-                }
-            }
-        case .repair:
-            Panel(tr("Reparatur"), icon: "bandage", id: "tool.special.repair",
-                  help: tr("„Entfernen (Inhalt)“ füllt Personen/Objekte nahtlos aus der Umgebung. Mit „Objekt“ (KI) lassen sich Personen per Klick oder Rahmen entfernen; mit „Pinsel“ über Flares, Äste oder Säume malen. ⌥-Klick setzt beim Stempeln/Reparieren eine eigene Quelle.")) {
-                Picker("", selection: $model.repairByObject) {
-                    Label("Pinsel", systemImage: "paintbrush.pointed").tag(false)
-                    Label("Objekt", systemImage: "wand.and.sparkles").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().controlSize(.small)
-                HStack(spacing: 6) {
-                    IconPicker(selection: $model.repairMode, items: [(.inpaint, "sparkles", tr("Entfernen (Inhalt)")),
-                                                                    (.heal, "bandage", tr("Reparieren")),
-                                                                    (.clone, "square.on.square", tr("Stempel")),
-                                                                    (.darken, "moon", tr("Stempel abdunkeln")),
-                                                                    (.lighten, "sun.min", tr("Stempel aufhellen"))])
-                    Spacer()
-                    IconButton("arrow.uturn.backward", tr("Letzten Strich entfernen")) {
-                        layer.update { _ = $0.repairs.popLast() }
-                    }
-                    .disabled(a.repairs.isEmpty)
-                }
-                if let last = a.repairs.last {
-                    if (last.mode ?? .heal) == .inpaint {
-                        HStack(spacing: 6) {
-                            let v = last.variant ?? 0
-                            Button {
-                                layer.update {
-                                    guard !$0.repairs.isEmpty else { return }
-                                    $0.repairs[$0.repairs.count - 1].tryVariant((v + 1) % 8)
-                                }
-                            } label: {
-                                Label("Anderer Versuch (\(v + 1)/8)", systemImage: "arrow.triangle.2.circlepath")
-                            }
-                            .buttonStyle(.bordered).controlSize(.small)
-                            Spacer()
-                            if v > 0 {
-                                IconButton("1.circle", tr("Zurück zu Versuch 1")) {
-                                    layer.update {
-                                        guard !$0.repairs.isEmpty else { return }
-                                        $0.repairs[$0.repairs.count - 1].tryVariant(0)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if last.maskData != nil {
-                        LabeledSlider(tr("Rand"), value: Binding { last.expand ?? 0 } set: { val in
-                            layer.update {
-                                guard !$0.repairs.isEmpty else { return }
-                                $0.repairs[$0.repairs.count - 1].expand = val
-                            }
-                        }, range: -5...10, text: String(format: "%+.0f px", last.expand ?? 0),
-                                      reset: {
-                                          layer.update {
-                                              guard !$0.repairs.isEmpty else { return }
-                                              $0.repairs[$0.repairs.count - 1].expand = 0
-                                          }
-                                      })
-                    }
-                }
-                HStack(spacing: 6) {
-                    let manual = model.manualOffset != nil || model.sourcePoint != nil
-                    Label(manual ? "Quelle von Hand" : "Quelle automatisch", systemImage: manual ? "hand.point.up.left" : "wand.and.stars")
-                    if model.sourcePoint != nil {
-                        IconButton("wand.and.stars", tr("Quelle automatisch suchen")) { model.sourcePoint = nil; model.manualOffset = nil }
-                    }
-                    Spacer()
-                    Text("\(a.repairs.count) Striche")
-                }
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-        default:
-            EmptyView()
+        case .dodgeBurn: dodgeBurnPanel
+        case .glow: glowPanel
+        case .vignette, .skyGradient, .depthMask: fillPanel
+        case .stars: starsPanel
+        case .skyBackground: skyBackgroundPanel
+        case .starReduce: starReducePanel
+        case .group: groupPanel
+        case .hueSat: hueSatPanel
+        case .blackWhite: blackWhitePanel
+        case .gradientMap: gradientMapPanel
+        case .solidColor: solidColorPanel
+        case .repair: repairPanel
+        default: EmptyView()
         }
     }
 
+    private var dodgeBurnPanel: some View {
+        Panel(tr("Dodge & Burn"), icon: "paintbrush", id: "tool.special.dodge",
+              help: tr("Ineinanderkopieren, weicher Pinsel mit 8–11 %, mehrfach überstreichen. Weiß/Warmweiß hellt auf (die warme Farbe ist wählbar), Schwarz dunkelt ab (\(CommandID.swapColor.keyText) tauscht). Nur dort, wo Licht ist, und entlang der Führungslinien.")) {
+            HStack(spacing: 6) {
+                IconPicker(selection: $model.tone, items: [(.white, "sun.max", tr("Aufhellen")),
+                                                          (.warm, "sun.max.fill", tr("Warm aufhellen")),
+                                                          (.black, "moon.fill", tr("Abdunkeln"))])
+                IconToggle("eraser", tr("Radiergummi"), isOn: Binding { model.tool == .erase } set: { model.tool = $0 ? .erase : .brush })
+                Spacer()
+                IconButton("paintbrush.pointed", tr("Weicher Pinsel 10 %")) {
+                    model.tool = .brush; model.brush.hardness = 0; model.brush.opacity = 0.1
+                }
+            }
+            if model.tone == .warm {
+                IconRow("paintpalette", tr("Farbe")) {
+                    ColorPicker("", selection: warmColor, supportsOpacity: false).labelsHidden()
+                        .tip(tr("Farbe"))
+                    Spacer(minLength: 0).layoutPriority(1)
+                    if model.warmColor != PaintTone.warm.linearDoubles {
+                        IconButton("arrow.counterclockwise", tr("Farbe zurücksetzen")) { model.resetWarmColor() }
+                    }
+                }
+            }
+        }
+    }
+
+    private var glowPanel: some View {
+        Panel(tr("Glow"), icon: "sun.max", id: "tool.special.glow",
+              help: tr("Radial\(CommandID.toolRadial.hint): Mitte setzen und ziehen = Größe. Ersetzt die klassischen vier „Weiches Licht“-Ebenen mit wachsendem Pinsel."),
+              accessory: {
+            IconButton("scope", tr("Auf hellsten Punkt setzen")) {
+                guard let base = model.output else { return }
+                let c = app.light.brightestPoint(base)
+                layer.update { $0.glow.centerX = c.x; $0.glow.centerY = c.y }
+            }
+        }) {
+            LabeledSlider(tr("Größe"), value: Binding { log(a.glow.size) } set: { v in layer.bind(\.glow.size).wrappedValue = exp(v) },
+                          range: log(0.005)...log(1), text: String(format: "%.0f %%", a.glow.size * 100), onBegin: { app.checkpoint() },
+                          help: SettingHelp.glowSize)
+            layer.slider(tr("Wachstum"), \.glow.spread, 1.2...5, format: "× %.1f")
+            IconRow("circle.circle", tr("Anzahl Kreise")) {
+                Stepper("\(a.glow.count)", value: layer.bind(\.glow.count, checkpoint: true), in: 1...6).monospacedDigit()
+                Spacer()
+                ColorPicker("", selection: linearColor(\.glow.color), supportsOpacity: false).labelsHidden()
+                    .tip(tr("Farbe"))
+            }
+        }
+    }
+
+    private var fillPanel: some View {
+        Panel(a.kind.title, icon: a.kind.symbol, id: "tool.special.fill",
+              help: a.kind == .vignette
+                ? tr("Radialer Verlauf auf „Weiches Licht“. Radial\(CommandID.toolRadial.hint): Ellipse ziehen, mit dem Knopf am Stiel oder dem Trackpad drehen. Blend If schützt die dunklen Bereiche.")
+                : a.kind == .skyGradient ? tr("Verlauf auf „Weiches Licht“ von oben. Verlauf\(CommandID.toolLinear.hint): Linie ziehen.")
+                : tr("Hellt die dunklen Felsen auf, ohne Himmel und Wasser zu verändern. Unter „Verfeinern …“ Schwarz- und Weißpunkt zusammenziehen, bis in der Maskenansicht\(CommandID.toggleMask.hint) nur die Felsen weiß sind.")) {
+            IconRow("paintpalette", tr("Farbe")) {
+                ColorPicker("", selection: linearColor(\.fillColor), supportsOpacity: false).labelsHidden()
+            }
+        }
+    }
+
+    private var starsPanel: some View {
+        Panel(tr("Sterne entrauschen"), icon: "sparkles", id: "tool.special.stars",
+              help: tr("Klassisch: Himmel weichzeichnen, bis kein Rauschen mehr zu sehen ist, ≈ 2,5 % monochromes Rauschen dazu, dann nur die Sterne per „Aufhellen“ zurück. Die Maske steht auf „Himmel“; Ränder an Felsen mit dem Radierer\(CommandID.toolErase.hint) nacharbeiten.")) {
+            layer.slider(tr("Weichzeichnen"), \.stars.blur, 5...150, format: "%.0f px")
+            layer.slider(tr("Rauschen"), \.stars.noise, 0...8, format: "%.1f %%")
+            layer.slider(tr("Sterne ab"), \.stars.threshold, 1...30, format: "%.0f")
+            layer.slider(tr("Aufhellen"), \.stars.boost, 0...100, format: "%.0f")
+        }
+    }
+
+    private var skyBackgroundPanel: some View {
+        Panel(tr("Lichtverschmutzung"), icon: "lightbulb.slash", id: "tool.special.skybg",
+              help: tr("Schätzt den Himmelshintergrund als glatte Fläche (Sterne und die hellen Teile der Milchstraße zählen nicht) und zieht ihn ab: Lichtglocken von Orten und Farbverläufe verschwinden. Am besten als erste Ebene; die Maske steht auf „Himmel“.")) {
+            layer.slider(tr("Verlauf entfernen"), \.skyBackground.strength, 0...100, format: "%.0f %%")
+            layer.slider(tr("Farbstich entfernen"), \.skyBackground.neutral, 0...100, format: "%.0f %%")
+            IconRow("waveform.path", tr("Feinheit")) {
+                Picker("", selection: Binding { Int(a.skyBackground.degree) } set: { v in
+                    app.checkpoint(); layer.update { $0.skyBackground.degree = Double(v) }
+                }) {
+                    Text("Ebene").tag(1); Text("Gewölbt").tag(2); Text("Frei").tag(3)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .tip(SettingHelp.tooltip(tr("Feinheit")))
+            }
+        }
+    }
+
+    private var starReducePanel: some View {
+        Panel(tr("Sterne verkleinern"), icon: "smallcircle.filled.circle", id: "tool.special.starreduce",
+              help: tr("Minimumfilter durch eine Sternmaske: Sterne werden kleiner und treten zurück, die Milchstraße kommt besser heraus. Die Maske steht auf „Himmel“.")) {
+            layer.slider(tr("Wirkung"), \.starReduce.amount, 0...100, format: "%.0f %%")
+            layer.slider(tr("Sterngröße"), \.starReduce.size, 1...6, format: "%.1f px")
+            layer.slider(tr("Empfindlichkeit"), \.starReduce.threshold, 1...30, format: "%.0f")
+        }
+    }
+
+    private var groupPanel: some View {
+        let list = app.project?[edits: app.lightUI.scope] ?? []
+        let n = list.descendants(of: a.id).count
+        return Panel(tr("Gruppe"), icon: "folder", id: "tool.special.group",
+              help: tr("Die Ebenen darin wirken zusammen, und Maske, Deckkraft, Füllmethode und Blend If der Gruppe gelten für ihr gemeinsames Ergebnis. So steuert eine Maske (Radial, Verlauf, Pinsel, Himmel …) mehrere Ebenen.")) {
+            HStack(spacing: 6) {
+                Label(n == 1 ? "1 Ebene" : "\(n) Ebenen", systemImage: "square.3.layers.3d")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Neue Ebene darin") { model.addLayer(filled: true, app) }.controlSize(.small)
+                IconButton("folder.badge.minus", tr("Gruppe auflösen")) { model.ungroupSelected(app) }
+            }
+        }
+    }
+
+    private var hueSatPanel: some View {
+        Panel(tr("Farbton/Sättigung"), icon: "drop.halffull", id: "tool.special.huesat",
+              help: tr("„Färben“ tönt das Bild einfarbig, z. B. für warme Sepia- oder kühle Nachtstimmung.")) {
+            Toggle(isOn: Binding { a.hueSat.colorize } set: { v in
+                layer.update { $0.hueSat.colorize = v; if v && $0.hueSat.saturation <= 0 { $0.hueSat.saturation = 25; $0.hueSat.hue = 35 } }
+            }) { Text("Färben") }
+            .toggleStyle(.checkbox)
+            .tip(SettingHelp.tooltip(tr("Färben")))
+            if a.hueSat.colorize {
+                layer.slider(tr("Farbton"), \.hueSat.hue, 0...360, format: "%.0f°", help: SettingHelp.tintHue)
+                layer.slider(tr("Sättigung"), \.hueSat.saturation, 0...100, format: "%.0f", help: SettingHelp.tintSaturation)
+            } else {
+                layer.slider(tr("Farbton"), \.hueSat.hue, -180...180, format: "%+.0f°", help: SettingHelp.hueShift)
+                layer.slider(tr("Sättigung"), \.hueSat.saturation, -100...100)
+            }
+            layer.slider(tr("Helligkeit"), \.hueSat.lightness, -100...100)
+        }
+    }
+
+    private var blackWhitePanel: some View {
+        Panel(tr("Schwarzweiß"), icon: "circle.righthalf.filled", id: "tool.special.bw",
+              help: tr("Jede Farbe bekommt ihre eigene Helligkeit. Blautöne dunkler machen den Himmel dramatisch; mit „Luminanz“ oder geringer Deckkraft bleibt Farbe erhalten."),
+              accessory: {
+            Menu {
+                ForEach(BlackWhite.presets, id: \.0) { p in
+                    Button(p.0) { layer.update { $0.blackWhite.weights = p.1 } }
+                }
+            } label: { Image(systemName: "slider.horizontal.below.square.and.square.filled") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .tip(tr("Vorgabe"))
+            .accessibilityLabel(tr("Vorgabe"))
+        }) {
+            ForEach(0..<6, id: \.self) { k in
+                layer.slider(BlackWhite.names[k], (\Adjustment.blackWhite.weights).appending(path: \.[k]), -200...300,
+                             format: "%.0f %%", help: SettingHelp.blackWhite(BlackWhite.names[k]))
+            }
+        }
+    }
+
+    private var gradientMapPanel: some View {
+        Panel(tr("Verlaufsumsetzung"), icon: "rectangle.lefthalf.inset.filled", id: "tool.special.gradient",
+              help: tr("Die Helligkeit wird auf einen Farbverlauf umgesetzt. Auf „Weiches Licht“ oder „Farbe“ mit geringer Deckkraft eine feine Farbtönung (Split Toning), auf „Normal“ eine Duplex-Optik."),
+              accessory: {
+            Menu {
+                ForEach(GradientMap.presets, id: \.0) { p in
+                    Button(p.0) { layer.update { $0.gradientMap.colors = p.1 } }
+                }
+            } label: { Image(systemName: "slider.horizontal.below.square.and.square.filled") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .tip(tr("Vorgabe"))
+            .accessibilityLabel(tr("Vorgabe"))
+        }) {
+            IconRow("paintpalette", tr("Farben")) {
+                ForEach(0..<3, id: \.self) { k in
+                    ColorPicker("", selection: linearColor((\Adjustment.gradientMap.colors).appending(path: \.[k])),
+                                supportsOpacity: false).labelsHidden()
+                        .tip([tr("Tiefen"), tr("Mitten"), tr("Lichter")][k])
+                }
+                Spacer()
+                IconToggle("arrow.left.arrow.right", loc("Umkehren", context: "Verlauf"), isOn: layer.bind(\.gradientMap.reverse, checkpoint: true))
+            }
+            layer.slider(tr("Mitte"), \.gradientMap.midpoint, 5...95, format: "%.0f %%")
+        }
+    }
+
+    private var solidColorPanel: some View {
+        Panel(tr("Farbfläche"), icon: "square.fill", id: "tool.special.solid",
+              help: tr("Volltonfarbe. Mit Füllmethode und Maske z. B. warmes Licht auf „Weiches Licht“, ein Farbfilter auf „Farbe“ oder Abdunkeln auf „Multiplizieren“.")) {
+            IconRow("paintpalette", tr("Farbe")) {
+                ColorPicker("", selection: linearColor(\.fillColor), supportsOpacity: false).labelsHidden()
+                Spacer()
+            }
+        }
+    }
+
+    private var repairPanel: some View {
+        Panel(tr("Reparatur"), icon: "bandage", id: "tool.special.repair",
+              help: tr("„Entfernen (Inhalt)“ füllt Personen/Objekte nahtlos aus der Umgebung. Mit „Objekt“ (KI) lassen sich Personen per Klick oder Rahmen entfernen; mit „Pinsel“ über Flares, Äste oder Säume malen. ⌥-Klick setzt beim Stempeln/Reparieren eine eigene Quelle.")) {
+            Picker("", selection: $model.repairByObject) {
+                Label("Pinsel", systemImage: "paintbrush.pointed").tag(false)
+                Label("Objekt", systemImage: "wand.and.sparkles").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            repairModeRow
+            if let last = a.repairs.last { lastStrokeControls(last) }
+            repairSourceRow
+        }
+    }
+
+    private var repairModeRow: some View {
+        HStack(spacing: 6) {
+            IconPicker(selection: $model.repairMode, items: [(.inpaint, "sparkles", tr("Entfernen (Inhalt)")),
+                                                            (.heal, "bandage", tr("Reparieren")),
+                                                            (.clone, "square.on.square", tr("Stempel")),
+                                                            (.darken, "moon", tr("Stempel abdunkeln")),
+                                                            (.lighten, "sun.min", tr("Stempel aufhellen"))])
+            Spacer()
+            IconButton("arrow.uturn.backward", tr("Letzten Strich entfernen")) {
+                layer.update { _ = $0.repairs.popLast() }
+            }
+            .disabled(a.repairs.isEmpty)
+        }
+    }
+
+    /// Nachstellen des letzten Strichs: anderer Versuch (nur „Entfernen“) und Rand (nur mit Maske).
+    @ViewBuilder
+    private func lastStrokeControls(_ last: RepairStroke) -> some View {
+        if (last.mode ?? .heal) == .inpaint { variantRow(last) }
+        if last.maskData != nil {
+            LabeledSlider(tr("Rand"), value: Binding { last.expand ?? 0 } set: { val in updateLastStroke { $0.expand = val } },
+                          range: -5...10, text: String(format: "%+.0f px", last.expand ?? 0),
+                          reset: { updateLastStroke { $0.expand = 0 } })
+        }
+    }
+
+    private func variantRow(_ last: RepairStroke) -> some View {
+        HStack(spacing: 6) {
+            let v = last.variant ?? 0
+            Button {
+                updateLastStroke { $0.tryVariant((v + 1) % 8) }
+            } label: {
+                Label("Anderer Versuch (\(v + 1)/8)", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            Spacer()
+            if v > 0 {
+                IconButton("1.circle", tr("Zurück zu Versuch 1")) { updateLastStroke { $0.tryVariant(0) } }
+            }
+        }
+    }
+
+    private func updateLastStroke(_ change: (inout RepairStroke) -> Void) {
+        layer.update {
+            guard !$0.repairs.isEmpty else { return }
+            change(&$0.repairs[$0.repairs.count - 1])
+        }
+    }
+
+    private var repairSourceRow: some View {
+        HStack(spacing: 6) {
+            let manual = model.manualOffset != nil || model.sourcePoint != nil
+            Label(manual ? "Quelle von Hand" : "Quelle automatisch", systemImage: manual ? "hand.point.up.left" : "wand.and.stars")
+            if model.sourcePoint != nil {
+                IconButton("wand.and.stars", tr("Quelle automatisch suchen")) { model.sourcePoint = nil; model.manualOffset = nil }
+            }
+            Spacer()
+            Text("\(a.repairs.count) Striche")
+        }
+        .font(.system(size: 11)).foregroundStyle(.secondary)
+    }
+
     private func linearColor(_ kp: WritableKeyPath<Adjustment, [Double]>) -> Binding<Color> {
+        linearColor(get: { layer.value?[keyPath: kp] ?? [0, 0, 0] }, set: { v in layer.update { $0[keyPath: kp] = v } })
+    }
+
+    /// Farbe des warmen Pinsels (Einstellung des Werkzeugs, nicht Teil der Ebene).
+    private var warmColor: Binding<Color> {
+        linearColor(get: { model.warmColor }, set: { model.warmColor = $0 })
+    }
+
+    private func linearColor(get: @escaping () -> [Double], set: @escaping ([Double]) -> Void) -> Binding<Color> {
         Binding {
-            let c = layer.value?[keyPath: kp] ?? [0, 0, 0]
+            let c = get()
             return Color(.sRGB, red: pow(c[0], 1 / 2.2), green: pow(c[1], 1 / 2.2), blue: pow(c[2], 1 / 2.2))
         } set: { col in
             guard let ns = NSColor(col).usingColorSpace(.sRGB) else { return }
-            layer.update {
-                $0[keyPath: kp] = [pow(Double(ns.redComponent), 2.2), pow(Double(ns.greenComponent), 2.2),
-                                   pow(Double(ns.blueComponent), 2.2)]
-            }
+            set([ns.redComponent, ns.greenComponent, ns.blueComponent].map { pow(min(max(Double($0), 0), 1), 2.2) })
         }
     }
 }
@@ -885,7 +950,12 @@ struct ToolPanels: View {
     var body: some View {
         switch tool {
         case .whiteBalance: whiteBalance
-        case .exposure: exposure
+        case .exposure:
+            // Der Hinweis steht über dem Panel, damit er auch bei zugeklapptem Panel sichtbar bleibt.
+            VStack(alignment: .leading, spacing: 0) {
+                ProcessNotice(app: app)
+                exposure
+            }
         case .presence: presence
         case .colorMixer: colorMixer
         case .colorBalance: colorBalance
@@ -912,7 +982,7 @@ struct ToolPanels: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
-                IconToggle("eyedropper", tr("Weißabgleich-Pipette (neutrales Grau im Bild wählen)"),
+                IconToggle(ToolbarItemID.whiteBalancePipette.icon, tr("Weißabgleich-Pipette (neutrales Grau im Bild wählen)"),
                            isOn: Binding { model.tool == .pipette && model.pipetteMode == .whiteBalance }
                            set: { on in
                                model.pipetteMode = on ? .whiteBalance : .hue
@@ -945,6 +1015,7 @@ struct ToolPanels: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .tip(tr("Vorgabe"))
+                .accessibilityLabel(tr("Vorgabe"))
             }
         }) {
             ForEach(ParamID.exposureGroup, id: \.self) { ParamRow($0, app: app) }
@@ -1118,28 +1189,12 @@ struct ToolPanels: View {
               modified: isModified(ParamID.frameGroup, target: .frame(f.id)),
               reset: { app.checkpoint(); app.project?.frames[i].adjust = FrameAdjust() }) {
             ForEach(ParamID.frameGroup, id: \.self) { ParamRow($0, app: app, target: .frame(f.id)) }
-            Button {
-                develop.matchAll(app)
-            } label: {
-                Label(develop.isMatching ? "Gleiche an …" : "Alle an Basis angleichen", systemImage: "equal.square")
-            }
-            .controlSize(.small)
-            .disabled(develop.isMatching || p.frames.count < 2)
-            .tip(tr("Alle an Basis angleichen"))
-            .padding(.top, 2)
         }
     }
 
     // MARK: Hilfen
 
     private func applyPreset(_ preset: DevelopSettings) {
-        changeDevelop { n in
-            let cur = n
-            n = preset
-            // Weißabgleich und Rauschen gehören zur Aufnahme, nicht zur Vorgabe – außer die Vorgabe setzt ihn
-            // ausdrücklich (Milchstraße: kühl gegen das orange Streulicht).
-            if preset.temperature == nil { n.temperature = cur.temperature; n.tint = cur.tint }
-            n.noiseReduction = cur.noiseReduction
-        }
+        changeDevelop { $0 = $0.applying(preset: preset) }
     }
 }

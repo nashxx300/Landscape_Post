@@ -151,6 +151,18 @@ kernel void dimUncovered(texture2d<float, access::read_write> acc [[texture(0)]]
     acc.write(float4(hatch ? c * 0.55 : c * 0.3, 1.0), gid);
 }
 
+// Wie dimUncovered, aber nach dem Raster von `validGrid` (von Hand verformte Ebenen).
+kernel void dimUncoveredGrid(texture2d<float, access::read_write> acc  [[texture(0)]],
+                             texture2d<float, access::read>       grid [[texture(1)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= acc.get_width() || gid.y >= acc.get_height()) return;
+    float2 uv = (float2(gid) + 0.5) / float2(acc.get_width(), acc.get_height());
+    if (grid.read(uint2(uv * float2(grid.get_width() - 1, grid.get_height() - 1) + 0.5)).r > 0.5) return;
+    float3 c = acc.read(gid).rgb;
+    bool hatch = fmod(float(gid.x + gid.y), 24.0) < 2.0;
+    acc.write(float4(hatch ? c * 0.55 : c * 0.3, 1.0), gid);
+}
+
 // ---------------------------------------------------------------- Masken
 
 // Schärfemaß in zwei Schritten (dazwischen Gauß σ = 1): Helligkeit (Wurzel wie lumAt), dann |Laplace|.

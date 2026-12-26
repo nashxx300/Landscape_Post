@@ -30,18 +30,11 @@ final class HelpModel {
         }
     }
 
-    /// Ordner mit Bedienungsanleitung.md und screenshots/.
+    /// Ordner mit Bedienungsanleitung.md und screenshots/. Ohne App-Bündel (`swift run` im Projektordner) ist es `docs`.
     static var folder: URL {
         if let r = Bundle.main.resourceURL?.appendingPathComponent("Hilfe"),
            FileManager.default.fileExists(atPath: r.appendingPathComponent("Bedienungsanleitung.md").path) { return r }
-        #if DEBUG
-        // Aus Xcode gestartet (ohne App-Bündel): direkt aus dem Projekt lesen.
-        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("docs")
-        #else
-        // Kein Quelltext-Pfad im fertigen Programm.
-        return Bundle.main.bundleURL.appendingPathComponent("Hilfe")
-        #endif
+        return URL(fileURLWithPath: "docs", isDirectory: true)
     }
 
     static func page() -> String {
@@ -157,6 +150,13 @@ enum HelpRenderer {
     """
 
     static func body(_ md: String) -> (String, [Chapter], String) {
+        var reader = Reader()
+        for raw in md.components(separatedBy: "\n") { reader.read(raw) }
+        return reader.finish()
+    }
+
+    /// Liest Zeile für Zeile; was noch offen ist (Absatz, Liste, Tabelle, Code), steht hier bis zum Abschluss.
+    private struct Reader {
         // Was vor dem ersten Kapitel steht, wird das Kapitel „Überblick“.
         var out = "<section id=\"sec-ueberblick\" data-chapter=\"ueberblick\">\n<h2 id=\"ueberblick\">\(tr("Überblick"))</h2>\n"
         var title = tr("Bedienungsanleitung")
@@ -165,21 +165,21 @@ enum HelpRenderer {
         var para: [String] = []
         var lists: [(indent: Int, tag: String)] = []
         var itemOpen = false
-        // Text des laufenden Listenpunkts (über mehrere Zeilen, erst am Ende formatiert).
+        /// Text des laufenden Listenpunkts (über mehrere Zeilen, erst am Ende formatiert).
         var item: String?
         var table: [String] = []
         var code: [String]?
 
-        func flushPara() {
+        mutating func flushPara() {
             guard !para.isEmpty else { return }
             out += "<p>\(inline(para.joined(separator: " ")))</p>\n"
             para = []
         }
-        func emitItem() {
+        mutating func emitItem() {
             if let t = item { out += inline(t) }
             item = nil
         }
-        func closeLists(to indent: Int = -1) {
+        mutating func closeLists(to indent: Int = -1) {
             emitItem()
             while let l = lists.last, l.indent > indent {
                 if itemOpen { out += "</li>" }
@@ -188,7 +188,7 @@ enum HelpRenderer {
                 itemOpen = !lists.isEmpty
             }
         }
-        func flushTable() {
+        mutating func flushTable() {
             guard table.count >= 2 else { table = []; return }
             func cells(_ r: String) -> [String] {
                 var c = r.trimmingCharacters(in: .whitespaces)
@@ -205,83 +205,96 @@ enum HelpRenderer {
             out += "</tbody></table></div>\n"
             table = []
         }
-        func flushAll() { flushPara(); closeLists(); flushTable() }
+        mutating func flushAll() { flushPara(); closeLists(); flushTable() }
 
-        for raw in md.components(separatedBy: "\n") {
+        mutating func read(_ raw: String) {
             let line = raw.replacingOccurrences(of: "\t", with: "    ")
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if var c = code {
-                if trimmed.hasPrefix("```") {
-                    // Die Ablaufgrafik im Überblick wird zur Stationsleiste.
-                    out += inIntro ? flow : "<pre>\(escape(c.joined(separator: "\n")))</pre>\n"
-                    code = nil
-                } else {
-                    c.append(line); code = c
-                }
-                continue
-            }
-            if trimmed.hasPrefix("```") { flushAll(); code = []; continue }
+            if code != nil { readCode(line, trimmed); return }
+            if trimmed.hasPrefix("```") { flushAll(); code = []; return }
             if trimmed.hasPrefix("|") {
                 flushPara(); closeLists()
                 table.append(trimmed)
-                continue
+                return
             } else if !table.isEmpty {
                 flushTable()
             }
-            if trimmed.isEmpty { flushPara(); continue }
-            if trimmed == "---" { flushAll(); continue }
+            if trimmed.isEmpty { flushPara(); return }
+            if trimmed == "---" { flushAll(); return }
             if let m = trimmed.wholeMatch(of: #/(#{1,4})\s+(.+)/#) {
-                flushAll()
-                let level = m.1.count, text = String(m.2), id = slug(text)
-                if level == 1 { title = text; continue }
-                inToc = text == "Inhalt" || text == "Contents"
-                if inToc { continue }
-                if level == 2 {
-                    out += "</section>\n"
-                    inIntro = false
-                    chapters.append(Chapter(id: id, title: text, subs: []))
-                    out += "<section id=\"sec-\(id)\" data-chapter=\"\(id)\">\n<h2 id=\"\(id)\">\(inline(text))</h2>\n"
-                    if let n = text.split(separator: ".").first, let shot = screenshots[String(n)] {
-                        out += "<figure><img src=\"screenshots/\(shot).jpg\" alt=\"\"></figure>\n"
-                    }
-                } else {
-                    if level == 3, !chapters.isEmpty { chapters[chapters.count - 1].subs.append((id, text)) }
-                    out += "<h\(level) id=\"\(id)\">\(inline(text))</h\(level)>\n"
-                }
-                continue
+                heading(level: m.1.count, String(m.2))
+                return
             }
             // Inhaltsverzeichnis der Datei: ersetzt die Seitenleiste.
-            if inToc { continue }
+            if inToc { return }
             let indent = line.prefix { $0 == " " }.count
             if let m = trimmed.wholeMatch(of: #/([-*]|\d+\.)\s+(.*)/#) {
-                flushPara()
-                let tag = m.1.first!.isNumber ? "ol" : "ul"
-                emitItem()
-                if let l = lists.last, indent > l.indent {
-                    lists.append((indent, tag)); out += "<\(tag)>"
-                } else {
-                    closeLists(to: indent)
-                    if let l = lists.last, l.indent == indent {
-                        if itemOpen { out += "</li>" }
-                    } else {
-                        lists.append((indent, tag)); out += "<\(tag)>"
-                    }
-                }
-                out += "<li>"
-                item = String(m.2)
-                itemOpen = true
-                continue
+                listItem(tag: m.1.first!.isNumber ? "ol" : "ul", text: String(m.2), indent: indent)
+                return
             }
             if !lists.isEmpty, indent > 0 {
                 item = (item ?? "") + " " + trimmed
-                continue
+                return
             }
             closeLists()
             para.append(trimmed)
         }
-        flushAll()
-        out += "</section>\n"
-        return (out, chapters, title)
+
+        private mutating func readCode(_ line: String, _ trimmed: String) {
+            guard var c = code else { return }
+            if trimmed.hasPrefix("```") {
+                // Die Ablaufgrafik im Überblick wird zur Stationsleiste.
+                out += inIntro ? flow : "<pre>\(escape(c.joined(separator: "\n")))</pre>\n"
+                code = nil
+            } else {
+                c.append(line); code = c
+            }
+        }
+
+        /// Ebene 1 ist der Titel, Ebene 2 beginnt ein Kapitel, Ebene 3 steht in der Seitenleiste darunter.
+        private mutating func heading(level: Int, _ text: String) {
+            flushAll()
+            let id = slug(text)
+            if level == 1 { title = text; return }
+            inToc = text == "Inhalt" || text == "Contents"
+            if inToc { return }
+            if level == 2 {
+                out += "</section>\n"
+                inIntro = false
+                chapters.append(Chapter(id: id, title: text, subs: []))
+                out += "<section id=\"sec-\(id)\" data-chapter=\"\(id)\">\n<h2 id=\"\(id)\">\(inline(text))</h2>\n"
+                if let n = text.split(separator: ".").first, let shot = screenshots[String(n)] {
+                    out += "<figure><img src=\"screenshots/\(shot).jpg\" alt=\"\"></figure>\n"
+                }
+            } else {
+                if level == 3, !chapters.isEmpty { chapters[chapters.count - 1].subs.append((id, text)) }
+                out += "<h\(level) id=\"\(id)\">\(inline(text))</h\(level)>\n"
+            }
+        }
+
+        private mutating func listItem(tag: String, text: String, indent: Int) {
+            flushPara()
+            emitItem()
+            if let l = lists.last, indent > l.indent {
+                lists.append((indent, tag)); out += "<\(tag)>"
+            } else {
+                closeLists(to: indent)
+                if let l = lists.last, l.indent == indent {
+                    if itemOpen { out += "</li>" }
+                } else {
+                    lists.append((indent, tag)); out += "<\(tag)>"
+                }
+            }
+            out += "<li>"
+            item = text
+            itemOpen = true
+        }
+
+        mutating func finish() -> (String, [Chapter], String) {
+            flushAll()
+            out += "</section>\n"
+            return (out, chapters, title)
+        }
     }
 
     static func page(_ md: String, image: (String) -> String? = { _ in nil }) -> String {

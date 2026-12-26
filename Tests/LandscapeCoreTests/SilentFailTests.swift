@@ -5,6 +5,12 @@ import Metal
 
 /// Bedienungen, die früher still nichts oder das Falsche taten. Testbild: oben blauer Himmel, unten dunkles Orange.
 @MainActor final class SilentFailTests: XCTestCase {
+    /// Die Oberfläche zeigt `localizedDescription`: Dort muss die Erklärung stehen, nicht der allgemeine Systemtext.
+    func testErrorsExplainThemselves() {
+        let errors: [LPError] = [.noMetal, .rawUnsupported(URL(fileURLWithPath: "/a/B.NEF")), .message("Klartext")]
+        for e in errors { XCTAssertEqual((e as Error).localizedDescription, e.description) }
+    }
+
     // Ohne KI-Modell: Sonst lädt „Objekt auswählen“ es im Hintergrund, und der Testlauf kann mitten darin enden.
     override func setUp() async throws { ModelStore.directoryOverride = URL(fileURLWithPath: "/nicht/da") }
     override func tearDown() async throws { ModelStore.directoryOverride = nil }

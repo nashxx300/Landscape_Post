@@ -29,9 +29,13 @@ final class LightModel {
     init(layers: LayerEditor) {
         self.layers = layers
         canvas = CanvasEditor(layers)
+        if let c = UserDefaults.standard.array(forKey: Self.warmColorKey) as? [Double], c.count == 3,
+           c.allSatisfy({ (0...1).contains($0) }) {
+            canvas.warmColor = SIMD3(Float(c[0]), Float(c[1]), Float(c[2]))
+        }
         layers.onSelect = { [weak self] sel in
             guard let self else { return }
-            maskVisibility.selected(layer: sel != nil)
+            maskVisibility.selected(layer: sel != nil, repair: onRepairLayer)
             if message == Self.noMaskHint { message = "" }
         }
         canvas.imageSize = { [weak self] in self?.output.map { ($0.width, $0.height) } }
@@ -40,10 +44,26 @@ final class LightModel {
         canvas.onMaskEdited = { [weak self] in self?.maskEdited() }
     }
 
+    private var onRepairLayer: Bool { layers.current?.kind == .repair }
+
     // Werkzeugzustand liegt im CanvasEditor; die Views binden weiter an diese Namen.
     var tool: LightTool { get { canvas.tool } set { canvas.tool = newValue } }
     var brush: Brush { get { canvas.brush } set { canvas.brush = newValue } }
     var tone: PaintTone { get { canvas.tone } set { canvas.tone = newValue } }
+    /// Farbe von „Warm aufhellen“ (linear); bleibt über Neustarts erhalten.
+    var warmColor: [Double] {
+        get { [canvas.warmColor.x, canvas.warmColor.y, canvas.warmColor.z].map(Double.init) }
+        set {
+            canvas.warmColor = SIMD3(Float(newValue[0]), Float(newValue[1]), Float(newValue[2]))
+            UserDefaults.standard.set(newValue, forKey: Self.warmColorKey)
+        }
+    }
+    private static let warmColorKey = "dodgeBurnWarmColor"
+    /// Vorgabe wieder gelten lassen (auch nach späteren Änderungen der Vorgabe).
+    func resetWarmColor() {
+        canvas.warmColor = PaintTone.warm.linear
+        UserDefaults.standard.removeObject(forKey: Self.warmColorKey)
+    }
     var pipetteMode: PipetteMode { get { canvas.pipetteMode } set { canvas.pipetteMode = newValue } }
     var pickCurve: Bool { get { canvas.pickCurve } set { canvas.pickCurve = newValue } }
     var curveChannel: Int { get { canvas.curveChannel } set { canvas.curveChannel = newValue } }
@@ -61,7 +81,7 @@ final class LightModel {
     var maskAuto: MaskAutoDisplay {
         get { maskVisibility.auto }
         set {
-            maskVisibility.setAuto(newValue, layer: selected != nil)
+            maskVisibility.setAuto(newValue, layer: layers.current != nil, repair: onRepairLayer)
             UserDefaults.standard.set(newValue.rawValue, forKey: "maskAutoDisplay")
         }
     }
@@ -130,7 +150,8 @@ final class LightModel {
         case .composite: list = p.lightStack
         case .frame: list = p[edits: scope] + (p.backgroundLook.isNeutral ? [] : [p.backgroundLook])
         }
-        return canvas.withLive(list)
+        // Gerade gezogene Ebenen kommen ungestempelt dazu: erst danach stempeln.
+        return p.stamped(canvas.withLive(list))
     }
 
     /// Rendern anfordern; mehrere Anforderungen hintereinander ergeben ein Rendern, gerechnet wird im Hintergrund
@@ -204,7 +225,7 @@ final class LightModel {
                     }
                 }
             } catch {
-                failure = "\(error)"
+                failure = error.localizedDescription
             }
             let missing = !before && adjs.contains { $0.visible && $0.mask.subjectEnabled } && light.subjectFound == false
             let noSky = !before && adjs.contains { $0.visible && $0.mask.skyEnabled } && light.skyFound == false
@@ -239,7 +260,7 @@ final class LightModel {
 
     /// Maske wird gerade erstellt oder geändert: Overlay einblenden (außer bei „Nie“ oder s/w-Ansicht).
     func maskEdited() {
-        if selected != nil { maskVisibility.edited() }
+        if layers.current != nil { maskVisibility.edited(repair: onRepairLayer) }
     }
 
     /// Ein Regler oder Knopf wurde bedient: Overlay ausblenden, damit man das Bild beurteilen kann.
@@ -319,6 +340,13 @@ final class LightModel {
             app.cropUI.finish()
             return true
         }
+        // Zuschnitt: Pfeiltasten verschieben den Rahmen (Schritte wie in Kombinieren), statt zu blättern.
+        let directions: [UInt16: (x: Double, y: Double)] = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)]
+        if app.cropUI.active, let dir = directions[e.keyCode], e.modifierFlags.isDisjoint(with: [.command, .control]) {
+            app.cropUI.nudge(app, x: dir.x, y: dir.y,
+                             step: e.modifierFlags.contains(.shift) ? 10 : e.modifierFlags.contains(.option) ? 0.25 : 1)
+            return true
+        }
         if app.stepSessionStrip(e) { return true }
         return CommandID.matching(e, in: app.station.stationID).contains { perform($0, app) }
     }
@@ -384,6 +412,7 @@ struct LightStationView: View {
     private func column(_ dock: Dock, _ side: DockID, _ inspector: Bool, _ context: ToolContext) -> some View {
         if inspector {
             VStack(spacing: 0) {
+                ScopeLine(app: app)
                 if ViewElements.shared.histogram {
                     LiveHistogramPanel(light: app.lightUI, texture: app.lightUI.output)
                         .padding(.horizontal, 10)
@@ -395,11 +424,15 @@ struct LightStationView: View {
                 DockColumn(station: .light, side: side, dock: dock, context: context, 
                            filter: dock.tabs.count == 1 ? category.includes : { _ in true }, content: tool)
             }
+            .locked(noLayers)
             .dockWidth(dock)
         } else {
-            DockColumn(station: .light, side: side, dock: dock, context: context, content: tool).dockWidth(dock)
+            DockColumn(station: .light, side: side, dock: dock, context: context, content: tool).locked(noLayers).dockWidth(dock)
         }
     }
+
+    /// Ohne Ebenen gibt es kein Bild: Die Werkzeuge bleiben an ihrem Platz, aber gesperrt.
+    private var noLayers: Bool { app.project?.layers.isEmpty ?? true }
 
     private func tool(_ t: ToolID) -> some View {
         EditTool(app: app, develop: develop, light: app.lightUI, frameView: false, tool: t)
@@ -431,13 +464,11 @@ struct LightCanvas: View {
                                zoomController: zoom,
                                onHoverRGB: { model.hoverRGB = $0 })
                 if model.scope == .composite, app.project?.layers.isEmpty ?? true {
-                    VStack(spacing: 10) {
-                        Text("Erst in „Kombinieren“ die Ebenen aufbauen.").font(.title3)
+                    StationEmptyState(title: tr("Noch keine Ebenen"),
+                                      text: tr("Erst in „Kombinieren“ die Ebenen aufbauen.")) {
+                        Button("Ebenen jetzt aufbauen") { app.buildLayersNow() }.buttonStyle(.borderedProminent)
                         Button("Zu Kombinieren") { app.station = .combine }
                     }
-                    .padding(20)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             Divider()
@@ -481,26 +512,7 @@ struct LightCanvas: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Button { zoom.set(.step(1 / 1.25)) } label: { Image(systemName: "minus.magnifyingglass") }
-                .buttonStyle(.borderless)
-                .disabled(zoom.isFitted)
-                .tip(tr("Herauszoomen"))
-            Menu {
-                Button("Einpassen") { zoom.set(.fit) }
-                Divider()
-                ForEach([50, 100, 200], id: \.self) { p in
-                    Button("\(p) %") { zoom.set(.percent(Double(p))) }
-                }
-            } label: {
-                Text(zoom.isFitted ? "Einpassen (\(zoom.percent) %)" : "\(zoom.percent) %")
-                    .font(.system(size: 11).monospacedDigit())
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .tip(tr("Zoomstufe wählen (Doppelklick ins Bild: Einpassen ↔ 100 %)"))
-            Button { zoom.set(.step(1.25)) } label: { Image(systemName: "plus.magnifyingglass") }
-                .buttonStyle(.borderless)
-                .tip(tr("Hineinzoomen"))
+            ZoomControls(zoom: zoom)
             Divider().frame(height: 12)
             if model.before {
                 Text("VORHER")
@@ -526,21 +538,17 @@ struct LightCanvas: View {
                 .help("RGB- und Luminanzwert (L) unter dem Mauszeiger")
                 Divider().frame(height: 12)
             }
-            Text(status)
+            Text(model.output.map { "\($0.width) × \($0.height)" } ?? "")
                 .font(.system(size: 10.5).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .tip(tr("Rechenzeit \(String(format: "%.0f", model.renderMillis)) ms"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.bar)
     }
 
-    private var status: String {
-        var s = String(format: "%.0f ms", model.renderMillis)
-        if let o = model.output { s += "  ·  \(o.width) × \(o.height)" }
-        return s
-    }
 }
 
 // MARK: - Kurven-Editor
@@ -700,6 +708,50 @@ struct BlendIfBar: View {
         if k > 0 { x = max(x, values[k - 1]) }
         if k < 3 { x = min(x, values[k + 1]) }
         values[k] = x
+    }
+}
+
+/// Knopf „Blend If“ mit Popover (Ebenen in Licht & Farbe und in Kombinieren); eingefärbt, wenn verstellt.
+struct BlendIfButton: View {
+    @Binding var value: BlendIf
+    var onOpen: () -> Void = {}
+    /// Vor dem Ziehen eines Reglers (Rückgängig-Punkt).
+    var onBegin: () -> Void
+    var onReset: () -> Void
+    @State private var shown = false
+    /// Kanal im Fenster: 0 = Grau, 1…3 = Rot, Grün, Blau.
+    @State private var channel = 0
+
+    var body: some View {
+        Button { shown.toggle(); if shown { onOpen() } } label: {
+            Image(systemName: "circle.lefthalf.striped.horizontal")
+                .foregroundStyle(value.isDefault ? Color.primary : Color.accentColor)
+        }
+        .controlSize(.small)
+        .tip(tr("Blend If"))
+        .accessibilityLabel(tr("Blend If"))
+        .popover(isPresented: $shown, arrowEdge: .leading) { content.padding(14).frame(width: 320) }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Blend If").font(.headline)
+                Spacer()
+                IconButton("arrow.counterclockwise", tr("Zurücksetzen"), action: onReset)
+            }
+            // Kanal; Punkt = Kanal verstellt.
+            Picker("", selection: $channel) {
+                ForEach(0..<4, id: \.self) { c in
+                    Text(BlendIf.channels[c] + (value.isSet(c) ? " •" : "")).tag(c)
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            .tip(SettingHelp.tooltip(tr("Kanal")))
+            let ch = channel
+            BlendIfBar(title: tr("Diese Ebene"), values: Binding { value[this: ch] } set: { value[this: ch] = $0 }, onBegin: onBegin)
+            BlendIfBar(title: tr("Darunter liegende Ebene"), values: Binding { value[under: ch] } set: { value[under: ch] = $0 }, onBegin: onBegin)
+        }
     }
 }
 

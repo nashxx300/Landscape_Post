@@ -11,8 +11,9 @@ let package = Package(
         .executable(name: "lp-cli", targets: ["lp-cli"]),
     ],
     dependencies: [
-        // Sichten- & Import-Modul, liegt als lokales Paket bei.
-        .package(path: "Packages/Photo_sort"),
+        // Sichten, Import und Sessions (Updates per `swift package update`).
+        // Für lokale Parallel-Entwicklung temporär: .package(path: "../Photo_sort")
+        .package(url: "https://github.com/nashxx300/Photo_sort.git", from: "1.6.5"),
     ],
     targets: [
         // Plattformunabhängiger Kern (macOS jetzt, iPadOS später): RAW, Ausrichten, Stacking.

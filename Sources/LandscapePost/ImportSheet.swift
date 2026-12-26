@@ -66,16 +66,16 @@ struct ImportSheet: View {
 
         app.library.refreshImported()
 
-        if result.deleteAfterImport && !done.isEmpty {
+        let card = result.ejectCard ? result.source.flatMap(CardRatings.cardRoot(of:)) : nil
+        let mayDelete = CardDeletion.mayDeleteAfterImport(
+            requested: result.deleteAfterImport, stopped: result.stopped, copied: done.count, toCopy: plan.toCopy)
+        var pairs: [(source: URL, target: URL)] = []
+        if mayDelete {
             let copiedTargets = Set(done)
-            let sourcesToDelete = plan.items.filter { copiedTargets.contains($0.target) }.map(\.source)
-            if !sourcesToDelete.isEmpty {
-                app.deleteFilesFromCard(sourcesToDelete)
-            }
+            pairs = plan.items.filter { !$0.skip && copiedTargets.contains($0.target) }.map { ($0.source, $0.target) }
         }
-        if result.ejectCard, let src = result.source, let card = CardRatings.cardRoot(of: src) {
-            app.ejectCard(card)
-        }
+        // Wird gelöscht, wirft `deleteAfterImport` die Karte erst danach aus.
+        if pairs.isEmpty, let card { app.ejectCard(card) }
         if !newRoots.isEmpty || !plan.joinedSessionRoots.isEmpty {
             for root in newRoots {
                 if var s = try? Session.open(root) {
@@ -106,5 +106,12 @@ struct ImportSheet: View {
         app.library.status = result.stopped
             ? tr("Import abgebrochen: \(done.count) von \(plan.toCopy) Aufnahmen kopiert")
             : tr("\(done.count) Aufnahmen importiert")
+        if !pairs.isEmpty {
+            app.deleteAfterImport(pairs, thenEject: card)
+        } else if result.deleteAfterImport && !mayDelete {
+            let text = tr("Nicht alles wurde kopiert. Es wurde nichts von der Quelle gelöscht.")
+            app.library.status += " · " + text
+            app.warnDeletion(text)
+        }
     }
 }

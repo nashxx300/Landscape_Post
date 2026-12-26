@@ -108,11 +108,23 @@ public struct SelectionMarks: Equatable, Sendable {
     public var box: CGRect?
     /// Umriss mit Eckanfassern (manuelles Ausrichten: Lage der Ebene nach der Handkorrektur).
     public var quad: [CGPoint]?
-    public init(points: [(CGPoint, Bool)], box: CGRect?, quad: [CGPoint]? = nil) { self.points = points; self.box = box; self.quad = quad }
+    /// Verformungsgitter („Verformen“): gebogene Linien, Knoten und der gewählte Knoten.
+    public var mesh: MeshMarks?
+    public init(points: [(CGPoint, Bool)], box: CGRect?, quad: [CGPoint]? = nil, mesh: MeshMarks? = nil) {
+        self.points = points; self.box = box; self.quad = quad; self.mesh = mesh
+    }
     public static func == (a: Self, b: Self) -> Bool {
-        a.box == b.box && a.quad == b.quad && a.points.count == b.points.count
+        a.box == b.box && a.quad == b.quad && a.mesh == b.mesh && a.points.count == b.points.count
             && zip(a.points, b.points).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
     }
+}
+
+/// Gitter über dem Bild, alles in Pixeln der Arbeitsfläche.
+public struct MeshMarks: Equatable, Sendable {
+    public var lines: [[CGPoint]]
+    public var knots: [CGPoint]
+    public var selected: Int?
+    public init(lines: [[CGPoint]], knots: [CGPoint], selected: Int?) { self.lines = lines; self.knots = knots; self.selected = selected }
 }
 
 /// Zeigerereignis ohne AppKit/UIKit: Punkt in Pixeln der Arbeitsfläche, gedrückte Sondertasten, Druck (Stift).

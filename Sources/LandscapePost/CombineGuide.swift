@@ -19,6 +19,22 @@ struct GuideItem: Identifiable {
     var text: String
     var done = false
     var layer: UUID?
+    /// Prüfschritt, den man selbst abhakt (die App kann ihn nicht erkennen): sein Schlüssel.
+    var check: String?
+    /// Zeile führt in diese Station.
+    var station: Station?
+}
+
+/// Selbst abgehakte Prüfschritte je Variante; gilt für die laufende Sitzung, nicht gespeichert.
+@MainActor @Observable
+final class CombineChecks {
+    static let shared = CombineChecks()
+    private var done: [String: Set<String>] = [:]
+
+    func checked(_ variant: String) -> Set<String> { done[variant] ?? [] }
+    func toggle(_ key: String, _ variant: String) {
+        if done[variant, default: []].remove(key) == nil { done[variant, default: []].insert(key) }
+    }
 }
 
 enum CombineGuide {
@@ -93,8 +109,28 @@ enum CombineGuide {
 
     // MARK: Ebenen
 
+    /// Kurzer Name der Ebene für Aufgaben und Meldungen: der Dateiname der Aufnahme ohne Endung.
+    static func name(_ l: Layer, _ p: Project) -> String {
+        if l.pano != nil { return tr("Panorama") }
+        if let s = l.stack { return s.skyOnly == true ? tr("Himmel-Stapel") : tr("Stapel") }
+        return p.frame(l.frameID).map { ($0.info.fileName as NSString).deletingPathExtension } ?? "?"
+    }
+
+    /// Ebene mit Maske, die nirgends etwas zeigt.
+    static func isEmptyMask(_ l: Layer, _ stat: MaskStat?) -> Bool {
+        l.hasMask && stat.map { $0.coverage < 0.003 } == true
+    }
+
     /// Wozu die Ebene da ist, in einem Satz.
-    static func purpose(_ l: Layer, index: Int, _ p: Project) -> String {
+    static func purpose(_ l: Layer, index: Int, _ p: Project, _ stat: MaskStat? = nil) -> String {
+        if index > 0, isEmptyMask(l, stat) {
+            switch p.frame(l.frameID)?.role {
+            case .focus where l.stack == nil: return tr("Fokusschritt – die Maske ist leer, im Bild ist davon nichts zu sehen")
+            case .exposure where l.stack == nil: return tr("Himmelsbelichtung – die Maske ist leer, im Bild ist davon nichts zu sehen")
+            case .stars: return tr("Sterne – die Maske ist leer, im Bild ist davon nichts zu sehen")
+            default: break
+            }
+        }
         if let f = p.frame(l.frameID), f.role == .timeBlend || (index == 0 && CombineMethod.current(p) == .timeBlend) {
             let t = f.info.date.map { Series.timeFormatter.string(from: $0) } ?? f.info.fileName
             return tr("Zeitpunkt \(index + 1) von \(p.layers.count) (\(t)) – \(index == 0 ? tr("Basis (Tag)") : tr("wird per Zeitverlauf eingeblendet"))")
@@ -135,104 +171,209 @@ enum CombineGuide {
         return (pct < 1 ? tr("sichtbar auf < 1 % des Bildes") : String(format: tr("sichtbar auf %.0f %% des Bildes"), pct), false)
     }
 
+    /// Überschrift einer Ebene: Panorama, Stapel oder Dateiname.
+    static func title(_ l: Layer, _ p: Project) -> String {
+        l.pano.map { tr("Panorama · \($0.members.count) Aufnahmen") }
+            ?? l.stack.map { s in
+                if s.skyOnly == true { return tr("Himmel · \(s.includedCount) Aufnahmen") }
+                if p.frames.contains(where: { $0.role == .stars }), l.id == p.layers.first?.id { return tr("Vordergrund · \(s.includedCount) Aufnahmen") }
+                return tr("Stapel · \(s.includedCount) Aufnahmen")
+            } ?? p.frame(l.frameID)?.info.fileName ?? "?"
+    }
+
     // MARK: Nach dem Aufbauen
 
-    /// Aufgaben für dieses Projekt, die erledigten abgehakt.
+    /// Aufgaben für dieses Projekt. Was die App erkennt, ist abgehakt; Prüfschritte (`check`) hakt man selbst ab.
+    /// Ausgeblendete Ebenen erzeugen keine Aufgabe.
     static func tasks(_ p: Project, _ stats: [UUID: MaskStat]) -> [GuideItem] {
         guard let first = p.layers.first else { return [] }
+        let t = TaskContext(p: p, stats: stats, upper: p.layers.dropFirst().filter(\.visible))
         var out: [GuideItem] = []
-        func painted(_ l: Layer) -> Bool { (stats[l.id]?.coverage ?? 0) >= 0.003 }
-        let upper = Array(p.layers.dropFirst())
-        func role(_ l: Layer) -> Role? { p.frame(l.frameID)?.role }
         if first.pano != nil {
-            out.append(.init(symbol: "pano", text: tr("Panorama prüfen; Projektion (kugelförmig/zylindrisch) links wählen."), layer: first.id))
+            out.append(.init(symbol: "pano", text: tr("Panorama prüfen; Projektion (kugelförmig/zylindrisch) im Werkzeug „Gewählte Ebene“ wählen."),
+                             layer: first.id, check: t.key("pano", [first])))
         }
-        let focus = upper.filter { $0.stack == nil && role($0) == .focus }
-        if !focus.isEmpty {
+        out += focusTasks(t)
+        out += timeBlendTasks(t)
+        out += elementTasks(t)
+        out += momentTasks(t)
+        out += nightTasks(t)
+        out += stackAndExposureTasks(t)
+        out += sunAndStarTasks(t)
+        out.append(.init(symbol: "arrow.right.circle", text: tr("Danach weiter zu „Licht & Farbe“\(CommandID.station4.hint)."),
+                         station: .light))
+        return out
+    }
+
+    /// Was die Aufgabengruppen gemeinsam brauchen; `upper` sind die sichtbaren Ebenen über der Basis.
+    private struct TaskContext {
+        let p: Project
+        let stats: [UUID: MaskStat]
+        let upper: [Layer]
+
+        func painted(_ l: Layer) -> Bool { (stats[l.id]?.coverage ?? 0) >= 0.003 }
+        func role(_ l: Layer) -> Role? { p.frame(l.frameID)?.role }
+        func names(_ l: [Layer]) -> String {
+            let shown = l.prefix(3).map { CombineGuide.name($0, p) }.joined(separator: ", ")
+            return l.count > 3 ? shown + " +\(l.count - 3)" : shown
+        }
+        func key(_ kind: String, _ l: [Layer]) -> String { ([kind] + l.map(\.id.uuidString)).joined(separator: "-") }
+        /// Leere Maske: Hier gibt es nichts zu prüfen.
+        func nothing(_ l: Layer) -> GuideItem {
+            .init(symbol: "exclamationmark.circle", text: tr("\(CombineGuide.name(l, p)) trägt nichts bei – einmalen oder ausblenden."), layer: l.id)
+        }
+        func empty(_ l: Layer) -> Bool { CombineGuide.isEmptyMask(l, stats[l.id]) }
+    }
+
+    /// Fokusschritte: leere Masken melden, die übrigen prüfen lassen.
+    private static func focusTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        let focus = t.upper.filter { $0.stack == nil && t.role($0) == .focus }
+        for l in focus where t.empty(l) { out.append(t.nothing(l)) }
+        let used = focus.filter { !t.empty($0) }
+        if !used.isEmpty {
             out.append(.init(symbol: "camera.metering.center.weighted",
-                             text: tr("Fokusmasken prüfen: Fokusebene wählen, „Maske rot“ zeigt, wo sie nicht wirkt. Falsche Stellen mit hartem Pinsel korrigieren."),
-                             layer: focus.first?.id))
+                             text: tr("Fokusmasken prüfen (\(t.names(used))): Ebene wählen, die Ansicht „Maske“ zeigt rot, wo sie nicht wirkt. Falsche Stellen mit hartem Pinsel korrigieren."),
+                             layer: used.first?.id, check: t.key("focus", used)))
         }
-        let moments = upper.filter { $0.stack == nil && (role($0) == .wave || role($0) == .water) }
-        let timeBlends = upper.filter { $0.stack == nil && role($0) == .timeBlend }
-        if !timeBlends.isEmpty || CombineMethod.current(p) == .timeBlend {
+        return out
+    }
+
+    /// Übergang zwischen den Zeitetappen und Nachtlichter.
+    private static func timeBlendTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        let timeBlends = t.upper.filter { $0.stack == nil && t.role($0) == .timeBlend }
+        if !timeBlends.isEmpty || CombineMethod.current(t.p) == .timeBlend {
             out.append(.init(symbol: "clock.arrow.circlepath",
-                             text: tr("Time-Blend prüfen: Zeitebene wählen, Verlaufswinkel oder Zeitscheibenmuster links anpassen."),
-                             done: true, layer: timeBlends.first?.id))
+                             text: tr("Time-Blend prüfen: Zeitebene wählen, Verlaufswinkel oder Zeitscheibenmuster im Werkzeug „Verrechnung“ anpassen."),
+                             layer: timeBlends.first?.id, check: t.key("timeblend", timeBlends)))
+            let night = timeBlends.last.map { name($0, t.p) } ?? ""
             out.append(.init(symbol: "paintbrush",
-                             text: tr("Nachtlichter (Laternen, Fenster): Nachtebene wählen und im Mischmodus „Aufhellen“ punktuell in den Tagbereich malen."),
-                             done: false, layer: timeBlends.last?.id))
+                             text: tr("Nachtlichter (Laternen, Fenster): Nachtebene \(night) wählen und im Mischmodus „Aufhellen“ punktuell in den Tagbereich malen."),
+                             layer: timeBlends.last?.id, check: t.key("nightlights", timeBlends)))
         }
-        for l in upper where l.element == true {
+        return out
+    }
+
+    /// Bildelemente einer Montage platzieren.
+    private static func elementTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        for l in t.upper where l.element == true {
             let placed = l.manual.map { !$0.isIdentity } ?? false
+            if placed && t.empty(l) { out.append(t.nothing(l)); continue }
             out.append(.init(symbol: "scissors",
-                             text: placed ? tr("Bildelement platziert. Was davor stehen soll (z. B. ein Stamm), mit schwarzem Pinsel in der Maske ausmalen.")
-                                          : tr("Bildelement platzieren: Ebene wählen, Verschieben-Werkzeug, im Bild innen ziehen = verschieben, Ecke = skalieren, außen = drehen."),
+                             text: placed ? tr("\(name(l, t.p)) platziert. Was davor stehen soll (z. B. ein Stamm), mit schwarzem Pinsel in der Maske ausmalen.")
+                                          : tr("\(name(l, t.p)) platzieren: Ebene wählen, Verschieben-Werkzeug, im Bild innen ziehen = verschieben, Ecke = skalieren, außen = drehen."),
                              done: placed, layer: l.id))
         }
+        return out
+    }
+
+    /// Wellen und Wasser einmalen.
+    private static func momentTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        let moments = t.upper.filter { $0.stack == nil && (t.role($0) == .wave || t.role($0) == .water) }
         if !moments.isEmpty {
-            let n = moments.filter(painted).count
+            let used = moments.filter(t.painted)
             out.append(.init(symbol: "water.waves",
-                             text: n == 0 ? tr("Welle einmalen: unten in der Leiste einen Moment anklicken und mit dem weichen Pinsel über die Stelle malen.")
-                                          : tr("Welle eingemalt (\(n) von \(moments.count) Momenten genutzt). Weitere Momente unten anklicken."),
-                             done: n > 0, layer: moments.first?.id))
+                             text: used.isEmpty ? tr("Welle einmalen (\(t.names(moments))): unten in der Leiste einen Moment anklicken und mit dem weichen Pinsel über die Stelle malen.")
+                                                : tr("Welle eingemalt: \(t.names(used)) (\(used.count) von \(moments.count) Momenten). Weitere Momente unten anklicken."),
+                             done: !used.isEmpty, layer: moments.first?.id))
         }
-        for l in upper where l.stack?.skyOnly == true {
+        return out
+    }
+
+    /// Sternenhimmel: Horizont prüfen und entwickeln.
+    private static func nightTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        for l in t.upper where l.stack?.skyOnly == true {
+            if t.empty(l) { out.append(t.nothing(l)); continue }
             out.append(.init(symbol: "sparkles",
-                             text: tr("Horizont prüfen: Himmelsebene wählen, „Maske rot“ zeigt den Vordergrund. Säume mit „Maske verfeinern › Verkleinern“ bzw. dem Pinsel korrigieren; Aufnahmen mit Wolken oder Fehlern im Stapel abwählen."),
-                             done: painted(l), layer: l.id))
+                             text: tr("Horizont prüfen: Himmel-Stapel wählen, die Ansicht „Maske“ zeigt rot den Vordergrund. Säume mit „Maske verfeinern › Verkleinern“ bzw. dem Pinsel korrigieren; Aufnahmen mit Wolken oder Fehlern im Stapel abwählen."),
+                             layer: l.id, check: t.key("horizon", [l])))
         }
-        if upper.contains(where: { $0.stack?.skyOnly == true }) {
+        if t.upper.contains(where: { $0.stack?.skyOnly == true }) {
             out.append(.init(symbol: "slider.horizontal.3",
-                             text: tr("Entwickeln\(CommandID.station2.hint): Vorgabe „Milchstraße“ als Startpunkt, Belichtung nach Bedarf. In „Licht & Farbe“ helfen „Sterne entrauschen“ und Himmel-Masken.")))
+                             text: tr("Entwickeln\(CommandID.station2.hint): Vorgabe „Milchstraße“ als Startpunkt, Belichtung nach Bedarf. In „Licht & Farbe“ helfen „Sterne entrauschen“ und Himmel-Masken."),
+                             check: "develop-night"))
         }
-        for l in upper where l.stack != nil && l.stack?.skyOnly != true {
+        return out
+    }
+
+    /// Stapel einmalen und Übergänge der Himmelsbelichtung ansehen.
+    private static func stackAndExposureTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        for l in t.upper where l.stack != nil && l.stack?.skyOnly != true {
             out.append(.init(symbol: "square.stack.3d.up",
-                             text: painted(l) ? tr("Stapel eingemalt.") : tr("Stapel einmalen: Ebene wählen und mit weißem Pinsel dort malen, wo er wirken soll (Wasser glätten, Rauschen mindern)."),
-                             done: painted(l), layer: l.id))
+                             text: t.painted(l) ? tr("Stapel eingemalt.") : tr("Stapel einmalen: Ebene wählen und mit weißem Pinsel dort malen, wo er wirken soll (Wasser glätten, Rauschen mindern)."),
+                             done: t.painted(l), layer: l.id))
         }
-        for l in upper where l.stack == nil && role(l) == .exposure {
+        for l in t.upper where l.stack == nil && t.role(l) == .exposure {
+            if t.empty(l) { out.append(t.nothing(l)); continue }
             out.append(.init(symbol: "sun.max",
-                             text: tr("Himmel prüfen: Übergang am Horizont ansehen. Bei hellem Saum „Maske verfeinern › Verkleinern“ ins Plus ziehen."),
-                             done: painted(l), layer: l.id))
+                             text: tr("\(name(l, t.p)): Übergang am Horizont ansehen. Bei hellem Saum „Maske verfeinern › Verkleinern“ ins Plus ziehen."),
+                             layer: l.id, check: t.key("sky", [l])))
         }
-        for l in upper where l.stack == nil && role(l) == .sunstar {
+        return out
+    }
+
+    /// Sonnenstern und Sterne einsetzen.
+    private static func sunAndStarTasks(_ t: TaskContext) -> [GuideItem] {
+        var out: [GuideItem] = []
+        for l in t.upper where l.stack == nil && t.role(l) == .sunstar {
             out.append(.init(symbol: "sun.max.fill",
-                             text: painted(l) ? tr("Sonnenstern eingesetzt – mit \(CommandID.toggleDifference.keyText) die Ausrichtung prüfen.") : tr("Sonnenstern-Ebene wählen und „Sonnenstern einsetzen“."),
-                             done: painted(l), layer: l.id))
+                             text: t.painted(l) ? tr("\(name(l, t.p)): Sonnenstern eingesetzt – mit \(CommandID.toggleDifference.keyText) die Ausrichtung prüfen.")
+                                              : tr("\(name(l, t.p)) wählen und „Sonnenstern einsetzen“."),
+                             layer: l.id, check: t.painted(l) ? t.key("sunstar", [l]) : nil))
         }
-        for l in upper where l.stack == nil && role(l) == .stars {
+        for l in t.upper where l.stack == nil && t.role(l) == .stars {
             out.append(.init(symbol: "sparkles",
-                             text: painted(l) ? tr("Sterne über dem Himmel – Kante am Horizont prüfen.") : tr("Sterne: Ebene wählen und den Himmel als Maske nehmen (Wolken-Symbol unter „Maske“)."),
-                             done: painted(l), layer: l.id))
+                             text: t.painted(l) ? tr("\(name(l, t.p)): Sterne über dem Himmel – Kante am Horizont prüfen.")
+                                              : tr("\(name(l, t.p)): Ebene wählen und den Himmel als Maske nehmen (Wolken-Symbol unter „Maske“)."),
+                             layer: l.id, check: t.painted(l) ? t.key("stars", [l]) : nil))
         }
-        out.append(.init(symbol: "arrow.right.circle", text: tr("Danach weiter zu „Licht & Farbe“\(CommandID.station4.hint).")))
         return out
     }
 }
 
-/// Liste aus Symbol und Text; Zeilen mit Ebene sind anklickbar.
+/// Liste aus Symbol und Text; Zeilen mit Ebene oder Ziel sind anklickbar, Prüfschritte am Symbol abhakbar.
 struct GuideList: View {
     let items: [GuideItem]
+    var checked: Set<String> = []
+    var toggle: ((String) -> Void)?
+    var go: ((Station) -> Void)?
     var select: ((UUID) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(items) { it in
+                let done = it.done || it.check.map(checked.contains) == true
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: it.done ? "checkmark.circle.fill" : it.symbol)
-                        .foregroundStyle(it.done ? Color.green : Color.secondary)
-                        .frame(width: 16)
+                    if let key = it.check {
+                        Button { toggle?(key) } label: { symbol(done ? "checkmark.circle.fill" : "circle", done) }
+                            .buttonStyle(.plain)
+                            .tip(done ? tr("Wieder öffnen") : tr("Als geprüft abhaken"))
+                    } else {
+                        symbol(done ? "checkmark.circle.fill" : it.symbol, done)
+                    }
                     Text(it.text)
-                        .foregroundStyle(it.done ? .secondary : .primary)
+                        .foregroundStyle(it.station != nil ? Color.accentColor : done ? Color.secondary : Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if let s = it.station { go?(s) } else if let id = it.layer { select?(id) }
+                        }
                     Spacer(minLength: 0)
                 }
                 .font(.system(size: 11.5))
-                .contentShape(Rectangle())
-                .onTapGesture { if let id = it.layer { select?(id) } }
             }
         }
+    }
+
+    private func symbol(_ name: String, _ done: Bool) -> some View {
+        Image(systemName: name)
+            .foregroundStyle(done ? Color.green : Color.secondary)
+            .frame(width: 16)
     }
 }
 

@@ -99,8 +99,9 @@ extension ToolID {
             ToolDefinition(id: self, title: title, icon: icon, stations: st, availability: a, scrollsItself: scrolls)
         }
         return switch self {
-        case .filmstrip: d(tr("Serie"), "film", [.develop], .seriesOnly, scrolls: true)
-        // Steht für sich (nimmt nur ihre Höhe), damit die Serie darüber den Rest bekommt.
+        // Entfallen: Die Serie steht als Leiste über dem Bild. Der Fall bleibt nur, um alte Anordnungen aufzuräumen.
+        case .filmstrip: d(tr("Serie"), "film", [], .seriesOnly, scrolls: true)
+        // Steht für sich (nimmt nur ihre Höhe).
         case .photoInfo: d(tr("Aufnahmedaten"), "info.circle", [.develop], scrolls: true)
         case .layers: d(tr("Ebenen & Masken"), "square.3.layers.3d", edit)
         case .specialLayer: d(tr("Spezialebene"), "wand.and.stars", edit, .specialLayerOnly)
@@ -245,6 +246,7 @@ public enum ToolbarItemID: String, CaseIterable, Codable, Sendable {
     public var stations: Set<StationID> {
         switch self {
         case .fullResolution: [.develop]
+        case .status: [.develop, .combine, .light, .export]
         case .moveLayer, .maskColor, .momentBrush, .align, .maskOverlay, .difference, .source, .build: [.combine]
         case .hand, .brush, .brushSettings, .before: [.develop, .combine, .light]
         case .crop, .clipping: [.develop, .light, .export]
@@ -258,8 +260,27 @@ public enum ToolbarItemID: String, CaseIterable, Codable, Sendable {
         switch s {
         case .combine: [.before, .maskOverlay, .difference, .source].contains(self)
         case .export: [.undo, .redo].contains(self)
+        // Die Weißabgleich-Pipette steht im Werkzeug „Weißabgleich“.
+        case .develop, .light: self == .whiteBalancePipette
         default: false
         }
+    }
+
+    /// Reihenfolge, in der Einträge bei Platzmangel ins Überlaufmenü wandern (selten Gebrauchtes zuerst). Was hier
+    /// fehlt (Hand, Pinsel, Vorher/Nachher, Rückgängig, Status, Aufbauen), bleibt immer in der Leiste.
+    public static let overflowOrder: [ToolbarItemID] = [
+        .whiteBalancePipette, .fullResolution, .copyAdjustments, .applyAdjustments, .maskOverlay, .difference, .source,
+        .clipping, .split, .straighten, .radial, .linear, .select, .repair, .maskView, .pipette, .maskColor, .erase,
+        .align, .brushSettings, .moveLayer, .momentBrush, .crop,
+    ]
+
+    /// Stand des Katalogs, mit dem eine eigene Leiste gespeichert wird.
+    public static let catalogRevision = 1
+
+    /// Einträge, die in `s` erst nach dem Stand `revision` wählbar wurden: Eigene Leisten von davor bekommen sie
+    /// einmal dazu (wer sie danach ausblendet, behält das).
+    static func added(after revision: Int, _ s: StationID) -> [ToolbarItemID] {
+        revision < 1 && (s == .combine || s == .export) ? [.status] : []
     }
 
     /// Alles, was in die Station passt, in Katalog-Reihenfolge.
@@ -328,15 +349,18 @@ public struct StationLayout: Codable, Equatable, Sendable {
     public var docks: [DockID: Dock]
     /// Werkzeugleiste über dem Bild, von links nach rechts; nil = Standard der Station.
     public var toolbar: [ToolbarItemID]?
+    /// Stand des Katalogs (`ToolbarItemID.catalogRevision`), mit dem die eigene Leiste entstand; nil = davor.
+    public var toolbarRevision: Int?
     public init(_ docks: [DockID: Dock], toolbar: [ToolbarItemID]? = nil) { self.docks = docks; self.toolbar = toolbar }
     public subscript(_ d: DockID) -> Dock? { docks[d] }
 
-    private enum CodingKeys: String, CodingKey { case docks, toolbar }
+    private enum CodingKeys: String, CodingKey { case docks, toolbar, toolbarRevision }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         docks = try c.decode([DockID: Dock].self, forKey: .docks)
         // Unbekannte Einträge (neuere Version) überspringen.
         toolbar = try c.decodeIfPresent([String].self, forKey: .toolbar)?.compactMap(ToolbarItemID.init(rawValue:))
+        toolbarRevision = try c.decodeIfPresent(Int.self, forKey: .toolbarRevision)
     }
 
     /// Einträge der Werkzeugleiste in `s`.
@@ -348,6 +372,7 @@ public struct StationLayout: Codable, Equatable, Sendable {
         var seen = Set<ToolbarItemID>()
         let list = items.filter { $0.stations.contains(s) && seen.insert($0).inserted }
         toolbar = list == ToolbarItemID.standard(s) ? nil : list
+        toolbarRevision = toolbar == nil ? nil : ToolbarItemID.catalogRevision
     }
 
     /// Eintrag ein- oder ausblenden; eingeblendet steht er neben seinen Nachbarn aus dem Standard.
@@ -525,6 +550,32 @@ public struct StationLayout: Codable, Equatable, Sendable {
         return l
     }
 
+    /// Aus der Zeit, als die Serie ein Werkzeug war: Ein Reiter, der nur Serie und Aufnahmedaten enthielt (früher die
+    /// linke Spalte), fällt weg, die Aufnahmedaten wandern zu den übrigen Werkzeugen. Sonst bliebe für sie eine ganze
+    /// Spalte stehen. Alles andere bleibt, die Serie selbst fällt beim Aufräumen weg.
+    func withoutSeriesTab() -> StationLayout {
+        func isSeries(_ t: ToolTab) -> Bool {
+            !t.custom && t.tools.contains(.filmstrip) && t.tools.allSatisfy { $0 == .filmstrip || $0 == .photoInfo }
+        }
+        var l = self
+        for d in DockID.allCases {
+            guard let dock = l.docks[d], let k = dock.tabs.firstIndex(where: isSeries) else { continue }
+            let hadInfo = dock.tabs[k].tools.contains(.photoInfo)
+            var rest = dock
+            rest.tabs.remove(at: k)
+            if rest.selected > k || rest.selected >= rest.tabs.count { rest.selected = max(rest.selected - 1, 0) }
+            // Ziel: die andere Spalte, sonst ein anderer Reiter derselben. Gibt es keines, bleibt alles stehen.
+            let other: DockID = d == .left ? .right : .left
+            let target = l.docks[other]?.tabs.isEmpty == false ? other : d
+            guard target == other || !rest.tabs.isEmpty else { continue }
+            l.docks[d] = rest.tabs.isEmpty ? nil : rest
+            if hadInfo, !l.contains(.photoInfo), let n = l.docks[target]?.tabs.count {
+                l.docks[target]?.tabs[n - 1].tools.append(.photoInfo)
+            }
+        }
+        return l
+    }
+
     /// Die Werkzeuge der Station stehen links (die breiteste Spalte bzw. die einzige liegt links).
     public var toolsOnLeft: Bool {
         guard let l = docks[.left] else { return false }
@@ -549,6 +600,7 @@ public struct StationLayout: Codable, Equatable, Sendable {
             l.insert(p.1, dock: p.0.dock, tab: tab, at: p.0.index)
         }
         l.toolbar = old.toolbar   // die Werkzeugleiste gehört der Station
+        l.toolbarRevision = old.toolbarRevision
         return l
     }
 }
@@ -571,15 +623,15 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
         WorkspaceLayout(name: name, stations: stations.mapValues { $0.mirrored() })
     }
 
-    /// Werkzeuge rechts in allen Stationen; links steht nur, was navigiert (Serie, Aufnahmedaten).
+    /// Werkzeuge rechts in allen Stationen.
     public static let standard: WorkspaceLayout = {
         let edit: [ToolID] = [.layers, .specialLayer, .looks, .whiteBalance, .exposure, .presence, .colorMixer,
                               .colorBalance, .curve, .levels, .sharpen, .optics]
         let inspector = DockWidth(300, 330, 420)
         return WorkspaceLayout(name: "Standard", stations: [
             .develop: StationLayout([
-                .left: Dock([ToolTab("Serie", icon: "film", [.filmstrip, .photoInfo])], width: DockWidth(220, 250, 340)),
-                .right: Dock([ToolTab("Bearbeiten", icon: "slider.horizontal.3", edit + [.frameAdjust])], width: inspector),
+                .right: Dock([ToolTab("Bearbeiten", icon: "slider.horizontal.3", edit + [.frameAdjust, .photoInfo])],
+                             width: inspector),
             ]),
             .light: StationLayout([
                 .right: Dock([ToolTab("Bearbeiten", icon: "slider.horizontal.3", edit)], width: inspector),
@@ -604,15 +656,14 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
                 ToolTab("Belichtung", icon: "sun.max", [.layers, .specialLayer, .looks, .whiteBalance, .exposure, .presence]
                         + (develop ? [.frameAdjust] : [])),
                 ToolTab("Farbe", icon: "paintpalette", [.layers, .colorBalance, .colorMixer, .curve, .levels]),
-                ToolTab("Details", icon: "scope", [.layers, .sharpen, .optics]),
+                ToolTab("Details", icon: "scope", [.layers, .sharpen, .optics] + (develop ? [.photoInfo] : [])),
             ]
-            if develop { t.insert(ToolTab("Serie", icon: "film", [.filmstrip, .photoInfo]), at: 0) }
             return t
         }
         let w = DockWidth(280, 310, 400)
         var l = standard
         l.name = "Laptop"
-        l.stations[.develop] = StationLayout([.right: Dock(tabs(true), width: w, selected: 1)])
+        l.stations[.develop] = StationLayout([.right: Dock(tabs(true), width: w)])
         l.stations[.light] = StationLayout([.right: Dock(tabs(false), width: w)])
         return l
     }()
@@ -625,7 +676,7 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
         var l = standard
         l.name = "Großer Bildschirm"
         l.stations[.develop] = StationLayout([
-            .left: Dock([ToolTab("Bearbeiten", icon: "slider.horizontal.3", [.filmstrip, .photoInfo] + left)], width: w),
+            .left: Dock([ToolTab("Bearbeiten", icon: "slider.horizontal.3", [.photoInfo] + left)], width: w),
             .right: Dock([ToolTab("Farbe und Details", icon: "paintpalette", right + [.frameAdjust])], width: w),
         ])
         l.stations[.light] = StationLayout([
@@ -656,7 +707,8 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
     /// stehen, fallen weg; leere Reiter auch. Unbekannte Werkzeuge (neuere Version) verwirft schon das Laden.
     public func validated() -> WorkspaceLayout {
         var w = self
-        for (s, layout) in stations {
+        for (s, stored) in stations {
+            let layout = s == .develop ? stored.withoutSeriesTab() : stored
             var l = layout
             for (d, dock) in layout.docks {
                 var tabs = dock.tabs.map { tab in
@@ -668,7 +720,13 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
                 tabs.removeAll(where: \.isDisposable)
                 l.docks[d] = tabs.isEmpty ? nil : Dock(tabs, width: dock.width, selected: min(max(dock.selected, 0), max(tabs.count - 1, 0)))
             }
-            if let t = layout.toolbar { l.setToolbar(t, station: s) }
+            if let t = layout.toolbar {
+                l.setToolbar(t, station: s)
+                let added = ToolbarItemID.added(after: layout.toolbarRevision ?? 0, s)
+                for new in added where !l.toolbarItems(s).contains(new) {
+                    l.toggleToolbarItem(new, station: s)
+                }
+            }
             w.stations[s] = l
         }
         return w

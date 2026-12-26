@@ -1,5 +1,6 @@
 import AppKit
 import LandscapeCore
+import LandscapeEditor
 import SwiftUI
 
 /// Sprache der App. Gespeichert wie bei der Einstellung „Sprache & Region → Apps“ des Systems (AppleLanguages in den
@@ -55,6 +56,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 /// Einstellungen (⌘,).
 struct SettingsView: View {
     @State private var language = AppLanguage.stored
+    @AppStorage(OutsideImport.suppressKey) private var copiesSilently = false
     private var isApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
     var body: some View {
@@ -72,7 +74,14 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("Eigene Namen und Namen in vorhandenen Projekten bleiben, wie sie sind.")
+                Text("Eigene Namen und Namen in vorhandenen Varianten bleiben, wie sie sind.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Vor dem Kopieren in die Session fragen",
+                       isOn: Binding { !copiesSilently } set: { copiesSilently = !$0 })
+            } footer: {
+                Text("Gilt beim Öffnen einer Aufnahme von außerhalb der Session (Karte, anderer Ordner).")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

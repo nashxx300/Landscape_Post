@@ -30,7 +30,7 @@ enum AlignMode: String, CaseIterable, Identifiable {
 
 /// Was die Bewertung einer Ebene bestimmt; ändert es sich, wird neu bewertet.
 struct AlignKey: Equatable {
-    var matrix: [Float], nudge: [Double], localWarp: LocalWarp?, manual: ManualAlign?, base: UUID?, frames: Int
+    var matrix: [Float], nudge: [Double], localWarp: LocalWarp?, meshWarp: MeshWarp?, manual: ManualAlign?, base: UUID?, frames: Int
 }
 
 extension CombineModel {
@@ -87,7 +87,7 @@ extension CombineModel {
                     }
                 }
             } catch {
-                failure = "\(error)"
+                failure = error.localizedDescription
             }
             let millis = Date().timeIntervalSince(t0) * 1000
             return {
@@ -123,7 +123,7 @@ extension CombineModel {
     }
 
     private func key(_ l: Layer, _ p: Project) -> AlignKey {
-        AlignKey(matrix: l.matrix, nudge: l.nudge, localWarp: l.localWarp, manual: l.manual, base: p.layers.first?.id, frames: p.frames.count)
+        AlignKey(matrix: l.matrix, nudge: l.nudge, localWarp: l.localWarp, meshWarp: l.meshWarp, manual: l.manual, base: p.layers.first?.id, frames: p.frames.count)
     }
 
     /// Klick ins Bild: eigener Prüfpunkt (Anteile der Bildgröße).
@@ -208,7 +208,7 @@ struct AlignStrip: View {
                 } else if layer == nil {
                     Text(loc(f.role.title))
                 } else {
-                    Text(r.map { String(format: tr("→ Basis · bis %.1f px"), $0.p90) } ?? tr("→ Basis · wird geprüft …"))
+                    Text(r.map { $0.partlyLost ? tr("→ passt teils nicht") : String(format: tr("→ Basis · bis %.1f px"), $0.p90) } ?? tr("→ Basis · wird geprüft …"))
                 }
             }
             .font(.caption2)
@@ -226,7 +226,7 @@ struct AlignStrip: View {
         Button { addFrames() } label: {
             VStack(spacing: 6) {
                 Image(systemName: "plus.rectangle.on.rectangle").font(.title2)
-                Text("Aufnahme hinzufügen …").font(.caption2)
+                Text("Aufnahme\nhinzufügen\u{00A0}…").font(.caption2).multilineTextAlignment(.center)
             }
             .frame(width: 112, height: 105)
             .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
@@ -297,6 +297,30 @@ struct AlignBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
+        // Reicht der Platz nicht für alle Beschriftungen, zeigen die Knöpfe rechts nur ihr Symbol.
+        ViewThatFits(in: .horizontal) {
+            controls(compact: false)
+            controls(compact: true)
+        }
+        // Zweite Zeile: was zu sehen bzw. zu tun ist, und die letzte Meldung.
+        HStack(spacing: 8) {
+            Text(legend)
+                .font(.system(size: 11, weight: model.pickingPoints || model.warping ? .semibold : .regular))
+                .foregroundStyle(model.pickingPoints || model.warping ? Color.orange : Color.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .tip(legend)
+            Spacer(minLength: 4)
+            if !model.message.isEmpty {
+                Text(model.message).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            }
+        }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+
+    private func controls(compact: Bool) -> some View {
         HStack(spacing: 10) {
             Picker("Vergleich", selection: $model.alignMode) {
                 ForEach(AlignMode.allCases) { Text(loc($0.rawValue)).tag($0) }
@@ -320,18 +344,28 @@ struct AlignBar: View {
                 .fixedSize()
                 .tip(SettingHelp.tooltip(tr("Ausrichtung"), tr("Automatik: die App berechnet die Lage. Manuell: von Hand nachjustieren; Neu aufbauen lässt die Ebene dann in Ruhe.")))
             }
-            if let p = app.project, model.alignLayer(p)?.manual != nil {
-                Toggle(isOn: $model.pickingPoints) { Label("Passpunkte", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon) }
+            if let p = app.project, let l = model.alignLayer(p), model.canWarp(l, p) {
+                Toggle(isOn: $model.warping) { BarLabel("Verformen", "squareshape.split.3x3", compact: compact) }
                     .toggleStyle(.button)
                     .controlSize(.small)
-                    .tip(tr("Passpunkte setzen"))
-                Button { model.autoFromHere(app) } label: { Label("Automatik von hier", systemImage: "wand.and.stars").labelStyle(.titleAndIcon) }
+                    .fixedSize()
+                    .tip(SettingHelp.tooltip(tr("Verformen"), tr("Ein Gitter im Bild ziehen, bis die Kanten decken. Gilt zusätzlich zur Automatik und übersteht das Neuaufbauen.")))
+            }
+            if let p = app.project, model.alignLayer(p)?.manual != nil {
+                Toggle(isOn: $model.pickingPoints) { BarLabel("Passpunkte", "mappin.and.ellipse", compact: compact) }
+                    .toggleStyle(.button)
                     .controlSize(.small)
+                    .fixedSize()
+                    .tip(tr("Passpunkte setzen"))
+                Button { model.autoFromHere(app) } label: { BarLabel("Automatik von hier", "wand.and.stars", compact: compact) }
+                    .controlSize(.small)
+                    .fixedSize()
                     .tip(tr("Automatik von hier"))
             }
-            Toggle(isOn: $model.showResidual) { Label("Restfehler", systemImage: "square.grid.3x3.fill").labelStyle(.titleAndIcon) }
+            Toggle(isOn: $model.showResidual) { BarLabel("Restfehler", "square.grid.3x3.fill", compact: compact) }
                 .toggleStyle(.button)
                 .controlSize(.small)
+                .fixedSize()
                 .tip(tr("Restfehler-Karte"))
             if model.alignMode == .blink {
                 Button(model.blinkBase ? "Basis" : "Ebene") { model.blinkBase.toggle() }
@@ -339,34 +373,40 @@ struct AlignBar: View {
                     .tip(tr("Basis/Ebene wechseln\(CommandID.toggleBefore.hint)"))
             }
             Spacer(minLength: 4)
-            Text(String(format: "%.0f ms", model.renderMillis)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
         }
-        // Zweite Zeile: was zu sehen bzw. zu tun ist, und die letzte Meldung.
-        HStack(spacing: 8) {
-            Text(legend)
-                .font(.system(size: 11, weight: model.pickingPoints ? .semibold : .regular))
-                .foregroundStyle(model.pickingPoints ? Color.orange : Color.secondary)
-                .lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 4)
-            if !model.message.isEmpty {
-                Text(model.message).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-            }
-        }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.bar)
     }
 
     private var legend: String {
         guard let p = app.project, let l = model.alignLayer(p) else { return "" }
         let name = p.frame(l.frameID)?.info.fileName ?? "?"
         let rating = model.residuals[l.id].map { " · \(name): \($0.summary)" } ?? ""
+        if model.warping {
+            return tr("Gitter ziehen, bis die Kanten decken · Doppelklick setzt einen Knoten zurück · Esc beendet") + rating
+        }
         if model.pickingPoints {
             return (model.pendingBase == nil ? tr("Passpunkt 1/2: markante Stelle in der BASIS anklicken")
-                                             : tr("Passpunkt 2/2: dieselbe Stelle in der EBENE anklicken (Lupen rechts: Basis | Ebene)")) + rating
+                                             : tr("Passpunkt 2/2: dieselbe Stelle in der EBENE anklicken (Lupen: Basis | Ebene)")) + rating
         }
         return model.alignMode.legend + rating
+    }
+}
+
+/// Symbol mit Beschriftung; in schmalen Fenstern nur das Symbol (die Beschriftung bleibt für VoiceOver).
+private struct BarLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let compact: Bool
+
+    init(_ title: LocalizedStringKey, _ symbol: String, compact: Bool) {
+        self.title = title; self.symbol = symbol; self.compact = compact
+    }
+
+    var body: some View {
+        if compact {
+            Label(title, systemImage: symbol).labelStyle(.iconOnly)
+        } else {
+            Label(title, systemImage: symbol).labelStyle(.titleAndIcon)
+        }
     }
 }
 
@@ -418,6 +458,10 @@ extension CombineModel {
         let s = app.engine.fullScale
         let q = SIMD2(pt.x * s, pt.y * s)
         let (W, H) = fullSize(app)
+        if warping {
+            warpStroke(phase, pt, app)
+            return
+        }
         if pickingPoints {
             if phase == .ended { pickPoint(q, app) }
             return
@@ -558,7 +602,7 @@ extension CombineModel {
         let s = app.engine.fullScale
         if let man = alignLayer(p)?.manual {
             let (W, H) = fullSize(app)
-            if !pickingPoints, let l = alignLayer(p) { quad = outline(l, man, app).map { CGPoint(x: $0.x / s, y: $0.y / s) } }
+            if !pickingPoints, !warping, let l = alignLayer(p) { quad = outline(l, man, app).map { CGPoint(x: $0.x / s, y: $0.y / s) } }
             // Passpunkte: Basis grün, Ebene (aktuelle Lage) rot – nach dem Rechnen liegen sie aufeinander.
             let m = man.matrix(width: W, height: H)
             for q in man.points {
@@ -568,7 +612,8 @@ extension CombineModel {
             }
         }
         if let b = pendingBase { pts.append((CGPoint(x: b.x / s, y: b.y / s), true)) }
-        return pts.isEmpty && quad == nil ? nil : SelectionMarks(points: pts, box: nil, quad: quad)
+        let mesh = warping ? meshMarks(app) : nil
+        return pts.isEmpty && quad == nil && mesh == nil ? nil : SelectionMarks(points: pts, box: nil, quad: quad, mesh: mesh)
     }
 }
 

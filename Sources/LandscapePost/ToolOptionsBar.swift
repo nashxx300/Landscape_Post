@@ -199,7 +199,8 @@ struct ToolOptionsBar: View {
             hint = tr("Auf eine neutralgraue Stelle im Bild klicken")
         }
         return HStack(spacing: 10) {
-            Label(title, systemImage: LightTool.pipette.symbol)
+            Label(title, systemImage: light.pipetteMode == .whiteBalance ? ToolbarItemID.whiteBalancePipette.icon
+                  : LightTool.pipette.symbol)
                 .font(.caption.weight(.medium))
             Text(hint)
                 .font(.caption)
@@ -220,6 +221,7 @@ struct ToolOptionsBar: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Slider(value: value, in: range)
+                .accessibilityLabel(label)
                 .controlSize(.mini)
                 .frame(width: width)
             Text(text)

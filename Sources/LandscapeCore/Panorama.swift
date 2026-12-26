@@ -292,25 +292,15 @@ extension MetalContext {
 /// Mehrband-Überblendung mit vorgegebenen Masken (wie `FocusStacker`, aber Gewicht = Maske der Aufnahme).
 final class PanoBlender {
     let ctx: MetalContext
-    var gauss: [MTLTexture] = []
-    var weights: [MTLTexture] = []
-    var acc: [MTLTexture] = []
-    var wsum: [MTLTexture] = []
+    let pyramid: WeightedPyramid
     var fillLevels: [MTLTexture] = []
 
     init(ctx: MetalContext, width: Int, height: Int, levels: Int) {
         self.ctx = ctx
         var sizes = [(width, height)]
         while sizes.count < levels { sizes.append(((sizes.last!.0 + 1) / 2, (sizes.last!.1 + 1) / 2)) }
-        for (k, s) in sizes.enumerated() {
-            gauss.append(k == 0 ? ctx.makeTexture(1, 1) : ctx.makeTexture(s.0, s.1, .rgba16Float))
-            weights.append(ctx.makeTexture(s.0, s.1, .r32Float))
-            acc.append(ctx.makeTexture(s.0, s.1, .rgba32Float))
-            wsum.append(ctx.makeTexture(s.0, s.1, .r32Float))
-        }
-        let cb = ctx.queue.makeCommandBuffer()!
-        for t in acc + wsum { ctx.dispatch(cb, "clear", [t]) }
-        cb.commit()
+        pyramid = WeightedPyramid(ctx: ctx, sizes: sizes)
+        pyramid.clear()
         // Push-Pull-Ebenen zum Auffüllen (bis 1 px)
         fillLevels = [ctx.makeTexture(width, height, .rgba16Float)]
         while fillLevels.last!.width > 1 || fillLevels.last!.height > 1 {
@@ -328,31 +318,10 @@ final class PanoBlender {
     }
 
     func add(_ image: MTLTexture, _ mask: MTLTexture, _ cb: MTLCommandBuffer) {
-        gauss[0] = image
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: mask, to: weights[0])
-        b.endEncoding()
-        for k in 1..<gauss.count {
-            ctx.dispatch(cb, "pyrDown", [gauss[k - 1], gauss[k]])
-            ctx.dispatch(cb, "pyrDown", [weights[k - 1], weights[k]])
-        }
-        let top = gauss.count - 1
-        for k in 0...top {
-            let next = k < top ? gauss[k + 1] : gauss[k]
-            ctx.dispatch(cb, "accumulateLevel", [gauss[k], next, weights[k], acc[k], wsum[k]], grid: acc[k]) {
-                $0.set(Int32(k == top ? 1 : 0), 0)
-            }
-        }
+        pyramid.gauss[0] = image
+        ctx.encodeCopy(cb, mask, to: pyramid.weights[0])
+        pyramid.accumulate(cb)
     }
 
-    func finish(_ cb: MTLCommandBuffer) -> MTLTexture {
-        let top = acc.count - 1
-        var coarser = acc[top]
-        for k in stride(from: top, through: 0, by: -1) {
-            let out = ctx.makeTexture(acc[k].width, acc[k].height, .rgba16Float)
-            ctx.dispatch(cb, "collapseLevel", [acc[k], wsum[k], coarser, out]) { $0.set(Int32(k == top ? 1 : 0), 0) }
-            coarser = out
-        }
-        return coarser
-    }
+    func finish(_ cb: MTLCommandBuffer) -> MTLTexture { pyramid.collapse(cb) }
 }

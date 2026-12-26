@@ -32,8 +32,8 @@ struct BulkEditView: View {
         .frame(minWidth: 1080, idealWidth: 1240, minHeight: 700, idealHeight: 800)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
-            let existing = app.existingSingleVariantPhotoURLs()
-            editor.start(photos: photos, existingVariants: existing)
+            let existing = app.existingSingleVariantURLs(of: photos)
+            editor.start(photos: photos, existingVariants: existing, processes: app.quickEditProcesses(photos))
         }
         .onDisappear { editor.cancel() }
     }
@@ -181,87 +181,95 @@ struct BulkEditView: View {
 
     private func singleCompareView(_ item: BulkItem) -> some View {
         VStack(spacing: 0) {
-            // Großer Vorher/Nachher-Vergleich
-            GeometryReader { geo in
-                ZStack {
-                    Color.black.opacity(0.92)
-                    if let after = editor.previews[item.id] {
-                        let before = editor.beforePreviews[item.id] ?? after
-                        SplitCompareImage(before: before, after: after, split: $splitPos)
-                            .frame(width: geo.size.width, height: geo.size.height)
-                    } else {
-                        ProgressView("Analysiere …")
-                            .foregroundStyle(.white)
-                    }
-
-                    // Labels Vorher / Nachher
-                    VStack {
-                        HStack {
-                            Text("Vorher (RAW neutral)")
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(.ultraThinMaterial, in: Capsule())
-                            Spacer()
-                            Text("Nachher (\(editor.activePreset.name))")
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        .padding(12)
-                        Spacer()
-                    }
-                }
-            }
+            largeCompare(item)
 
             Divider()
 
             // Einzelbild-Leiste: Navigation + individuelle Überschreibungen
-            HStack(spacing: 12) {
-                Button { stepFocused(-1) } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(editor.items.count <= 1)
+            singleItemBar(item)
+        }
+    }
 
-                Text(item.photo.fileName)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Button { stepFocused(1) } label: { Image(systemName: "chevron.right") }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(editor.items.count <= 1)
-
-                Spacer()
-
-                Toggle("Im Stapel", isOn: Binding(
-                    get: { item.included },
-                    set: { editor.setIncluded(item.id, $0) }
-                ))
-                .controlSize(.small)
-
-                Picker("Szene", selection: Binding<SceneKind?>(
-                    get: { item.sceneOverride },
-                    set: { editor.setSceneOverride(item.id, $0) }
-                )) {
-                    Text("Auto (\(item.analysis?.scene.title ?? "…"))").tag(SceneKind?.none)
-                    Divider()
-                    ForEach(SceneKind.allCases) { s in
-                        Text(s.title).tag(SceneKind?.some(s))
-                    }
+    /// Großer Vorher/Nachher-Vergleich
+    private func largeCompare(_ item: BulkItem) -> some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.92)
+                if let after = editor.previews[item.id] {
+                    let before = editor.beforePreviews[item.id] ?? after
+                    SplitCompareImage(before: before, after: after, split: $splitPos)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    ProgressView("Analysiere …")
+                        .foregroundStyle(.white)
                 }
-                .controlSize(.small)
-                .frame(width: 175)
 
-                if item.strengthOverride != nil {
-                    Button("Stärke global") { editor.setStrengthOverride(item.id, nil) }
-                        .controlSize(.small)
+                // Labels Vorher / Nachher
+                VStack {
+                    HStack {
+                        Text("Vorher (RAW neutral)")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
+                        Spacer()
+                        Text("Nachher (\(editor.activePreset.name))")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    .padding(12)
+                    Spacer()
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.bar)
         }
+    }
+
+    private func singleItemBar(_ item: BulkItem) -> some View {
+        HStack(spacing: 12) {
+            Button { stepFocused(-1) } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(editor.items.count <= 1)
+
+            Text(item.photo.fileName)
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Button { stepFocused(1) } label: { Image(systemName: "chevron.right") }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(editor.items.count <= 1)
+
+            Spacer()
+
+            Toggle("Im Stapel", isOn: Binding(
+                get: { item.included },
+                set: { editor.setIncluded(item.id, $0) }
+            ))
+            .controlSize(.small)
+
+            Picker("Szene", selection: Binding<SceneKind?>(
+                get: { item.sceneOverride },
+                set: { editor.setSceneOverride(item.id, $0) }
+            )) {
+                Text("Auto (\(item.analysis?.scene.title ?? "…"))").tag(SceneKind?.none)
+                Divider()
+                ForEach(SceneKind.allCases) { s in
+                    Text(s.title).tag(SceneKind?.some(s))
+                }
+            }
+            .controlSize(.small)
+            .frame(width: 175)
+
+            if item.strengthOverride != nil {
+                Button("Stärke global") { editor.setStrengthOverride(item.id, nil) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private func stepFocused(_ delta: Int) {
@@ -307,70 +315,76 @@ struct BulkEditView: View {
             }
 
             VStack(spacing: 3) {
-                ForEach(editor.presets) { preset in
-                    let selected = preset.id == editor.selectedPresetID
-                    Button {
-                        editor.selectPreset(preset.id)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: preset.builtIn ? "sparkles" : "star.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(selected ? Color.accentColor : .secondary)
-                            Text(preset.name)
-                                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                                .lineLimit(1)
-                            Spacer()
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(selected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.04))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(editor.presets) { presetRow($0) }
             }
 
-            // Preset erstellen / anpassen / löschen
-            if showNewPresetField {
-                HStack(spacing: 6) {
-                    TextField("Preset-Name", text: $newPresetName)
-                        .textFieldStyle(.roundedBorder)
-                        .controlSize(.small)
-                        .onSubmit { commitNewPreset() }
-                    Button("Speichern") { commitNewPreset() }
-                        .controlSize(.small)
-                        .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button { showNewPresetField = false } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+            presetActions
+        }
+    }
+
+    private func presetRow(_ preset: BulkPreset) -> some View {
+        let selected = preset.id == editor.selectedPresetID
+        return Button {
+            editor.selectPreset(preset.id)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: preset.builtIn ? "sparkles" : "star.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                Text(preset.name)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.accentColor)
                 }
-            } else {
-                HStack(spacing: 6) {
-                    Button {
-                        newPresetName = editor.activePreset.name + tr(" (Eigen)")
-                        showNewPresetField = true
-                    } label: {
-                        Label("Neu speichern", systemImage: "plus")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(selected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.04))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Preset erstellen / anpassen / löschen
+    @ViewBuilder private var presetActions: some View {
+        if showNewPresetField {
+            HStack(spacing: 6) {
+                TextField("Preset-Name", text: $newPresetName)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .onSubmit { commitNewPreset() }
+                Button("Speichern") { commitNewPreset() }
+                    .controlSize(.small)
+                    .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button { showNewPresetField = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+            }
+        } else {
+            HStack(spacing: 6) {
+                Button {
+                    newPresetName = editor.activePreset.name + tr(" (Eigen)")
+                    showNewPresetField = true
+                } label: {
+                    Label("Neu speichern", systemImage: "plus")
+                }
+                .controlSize(.small)
+
+                let isCustom = !(editor.presets.first(where: { $0.id == editor.selectedPresetID })?.builtIn ?? true)
+                if isCustom {
+                    Button("Aktualisieren") { editor.updateCurrentPreset() }
+                        .controlSize(.small)
+                    Button(role: .destructive) { editor.deleteCurrentPreset() } label: {
+                        Image(systemName: "trash")
                     }
                     .controlSize(.small)
-
-                    let isCustom = !(editor.presets.first(where: { $0.id == editor.selectedPresetID })?.builtIn ?? true)
-                    if isCustom {
-                        Button("Aktualisieren") { editor.updateCurrentPreset() }
-                            .controlSize(.small)
-                        Button(role: .destructive) { editor.deleteCurrentPreset() } label: {
-                            Image(systemName: "trash")
-                        }
-                        .controlSize(.small)
-                        .tip(tr("Eigenes Preset löschen"))
-                    }
+                    .tip(tr("Eigenes Preset löschen"))
                 }
             }
         }
@@ -387,82 +401,76 @@ struct BulkEditView: View {
             Text("Master-Regler")
                 .font(.system(size: 12, weight: .semibold))
 
-            ProSlider(
-                title: tr("Stärke"),
-                value: Binding(
-                    get: { editor.activePreset.strength * 100 },
-                    set: { editor.activePreset.strength = $0 / 100; editor.refreshPreviews() }
-                ),
-                range: 0...150, step: 1,
-                text: String(format: "%.0f %%", editor.activePreset.strength * 100),
-                reset: { editor.activePreset.strength = 0.75; editor.refreshPreviews() },
-                help: tr("Skaliert die gesamte Automatik bzw. das Preset.")
-            )
+            strengthSlider
+            presetSlider(tr("Licht & Dynamik"), \.tone, help: tr("Steuert Zielhelligkeit sowie Lichter- und Tiefenausgleich."))
+            presetSlider(tr("Farbe"), \.color, help: tr("Verstärkt oder dämpft die Farbdynamik mit Schutz vor Übersättigung."))
+            presetSlider(tr("Struktur & Dunst"), \.structure, help: tr("Skaliert Klarheit, Kontrast und Dunstentfernung."))
 
-            ProSlider(
-                title: tr("Licht & Dynamik"),
-                value: Binding(
-                    get: { editor.activePreset.tone },
-                    set: { editor.activePreset.tone = $0; editor.refreshPreviews() }
-                ),
-                range: -50...50, step: 1,
-                text: String(format: "%+.0f", editor.activePreset.tone),
-                reset: { editor.activePreset.tone = 0; editor.refreshPreviews() },
-                help: tr("Steuert Zielhelligkeit sowie Lichter- und Tiefenausgleich.")
-            )
+            whiteBalanceRow
 
-            ProSlider(
-                title: tr("Farbe"),
-                value: Binding(
-                    get: { editor.activePreset.color },
-                    set: { editor.activePreset.color = $0; editor.refreshPreviews() }
-                ),
-                range: -50...50, step: 1,
-                text: String(format: "%+.0f", editor.activePreset.color),
-                reset: { editor.activePreset.color = 0; editor.refreshPreviews() },
-                help: tr("Verstärkt oder dämpft die Farbdynamik mit Schutz vor Übersättigung.")
-            )
-
-            ProSlider(
-                title: tr("Struktur & Dunst"),
-                value: Binding(
-                    get: { editor.activePreset.structure },
-                    set: { editor.activePreset.structure = $0; editor.refreshPreviews() }
-                ),
-                range: -50...50, step: 1,
-                text: String(format: "%+.0f", editor.activePreset.structure),
-                reset: { editor.activePreset.structure = 0; editor.refreshPreviews() },
-                help: tr("Skaliert Klarheit, Kontrast und Dunstentfernung.")
-            )
-
-            HStack {
-                Text("Weißabgleich")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { editor.activePreset.wbMode },
-                    set: { editor.activePreset.wbMode = $0; editor.refreshPreviews() }
-                )) {
-                    ForEach(BulkWBMode.allCases) { m in
-                        Text(m.title).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 170)
-            }
-            .padding(.top, 2)
-
-            Toggle("Himmel separat optimieren", isOn: Binding(
-                get: { editor.activePreset.optimizeSky },
-                set: { editor.activePreset.optimizeSky = $0 }
-            ))
-            .font(.system(size: 11.5))
-            .padding(.top, 4)
-            .tip(tr("Legt beim Speichern der Varianten für Landschafts-/Gegenlichtbilder eine dezente Himmels-Ebene an."))
+            optimizeSkyToggle
         }
+    }
+
+    private var strengthSlider: some View {
+        ProSlider(
+            title: tr("Stärke"),
+            value: Binding(
+                get: { editor.activePreset.strength * 100 },
+                set: { editor.activePreset.strength = $0 / 100; editor.refreshPreviews() }
+            ),
+            range: 0...150, step: 1,
+            text: String(format: "%.0f %%", editor.activePreset.strength * 100),
+            reset: { editor.activePreset.strength = 0.75; editor.refreshPreviews() },
+            help: tr("Skaliert die gesamte Automatik bzw. das Preset.")
+        )
+    }
+
+    /// Regler des Presets von −50 bis +50.
+    private func presetSlider(_ title: String, _ kp: WritableKeyPath<BulkPreset, Double>, help: String) -> some View {
+        ProSlider(
+            title: title,
+            value: Binding(
+                get: { editor.activePreset[keyPath: kp] },
+                set: { editor.activePreset[keyPath: kp] = $0; editor.refreshPreviews() }
+            ),
+            range: -50...50, step: 1,
+            text: String(format: "%+.0f", editor.activePreset[keyPath: kp]),
+            reset: { editor.activePreset[keyPath: kp] = 0; editor.refreshPreviews() },
+            help: help
+        )
+    }
+
+    private var whiteBalanceRow: some View {
+        HStack {
+            Text("Weißabgleich")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Picker("", selection: Binding(
+                get: { editor.activePreset.wbMode },
+                set: { editor.activePreset.wbMode = $0; editor.refreshPreviews() }
+            )) {
+                ForEach(BulkWBMode.allCases) { m in
+                    Text(m.title).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 170)
+        }
+        .padding(.top, 2)
+    }
+
+    private var optimizeSkyToggle: some View {
+        Toggle("Himmel separat optimieren", isOn: Binding(
+            get: { editor.activePreset.optimizeSky },
+            set: { editor.activePreset.optimizeSky = $0 }
+        ))
+        .font(.system(size: 11.5))
+        .padding(.top, 4)
+        .tip(tr("Legt beim Speichern der Varianten für Landschafts-/Gegenlichtbilder eine dezente Himmels-Ebene an."))
     }
 
     private var baseTuningSection: some View {
@@ -499,11 +507,6 @@ struct BulkEditView: View {
 
     private var footerActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if app.session == nil {
-                Text("Hinweis: Zum Speichern von Varianten bitte zuerst eine Session öffnen.")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-            }
             HStack(spacing: 8) {
                 if let focused = editor.focusedItem, app.session != nil {
                     Button("In Entwickeln öffnen") {

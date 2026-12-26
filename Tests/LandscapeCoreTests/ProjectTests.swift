@@ -183,7 +183,7 @@ final class ProjectTests: XCTestCase {
             let back = try JSONDecoder().decode(DevelopSettings.self, from: JSONEncoder().encode(d))
             XCTAssertEqual(back, d)
         }
-        XCTAssertEqual(DevelopSettings.milkyWay.temperature, 3900)
+        XCTAssertNil(DevelopSettings.milkyWay.temperature, "Weißabgleich der Kamera")
         XCTAssertNotEqual(DevelopSettings.standard, DevelopSettings())
     }
 

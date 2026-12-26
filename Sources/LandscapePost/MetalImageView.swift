@@ -27,6 +27,38 @@ final class CanvasZoom {
     }
 }
 
+/// Zoomknöpfe der Leiste unter dem Bild (Licht & Farbe und Kombinieren).
+struct ZoomControls: View {
+    let zoom: CanvasZoom
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { zoom.set(.step(1 / 1.25)) } label: { Image(systemName: "minus.magnifyingglass") }
+                .buttonStyle(.borderless)
+                .disabled(zoom.isFitted)
+                .tip(tr("Herauszoomen"))
+                .accessibilityLabel(tr("Herauszoomen"))
+            Menu {
+                Button("Einpassen") { zoom.set(.fit) }
+                Divider()
+                ForEach([50, 100, 200], id: \.self) { p in
+                    Button("\(p) %") { zoom.set(.percent(Double(p))) }
+                }
+            } label: {
+                Text(zoom.isFitted ? "Einpassen (\(zoom.percent) %)" : "\(zoom.percent) %")
+                    .font(.system(size: 11).monospacedDigit())
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .tip(tr("Zoomstufe wählen (Doppelklick ins Bild: Einpassen ↔ 100 %)"))
+            Button { zoom.set(.step(1.25)) } label: { Image(systemName: "plus.magnifyingglass") }
+                .buttonStyle(.borderless)
+                .tip(tr("Hineinzoomen"))
+                .accessibilityLabel(tr("Hineinzoomen"))
+        }
+    }
+}
+
 enum ImageTool: Equatable {
     case pan
     /// Pinsel mit Radius in Pixeln der angezeigten Textur.
@@ -66,6 +98,16 @@ struct MetalImageView: NSViewRepresentable {
     var zoomController: CanvasZoom?
     /// Farbwert (sRGB 0…255 + Luminanz) unter dem Mauszeiger; `nil`, wenn außerhalb des Bildes.
     var onHoverRGB: ((PixelReadout?) -> Void)?
+    /// Verformungsgitter (`marks.mesh`): meldet vor `.began` den getroffenen Knoten, bzw. den Doppelklick darauf.
+    var onKnot: ((Int?) -> Void)?
+    var onKnotReset: ((Int) -> Void)?
+
+    func meshHandles(grab: @escaping (Int?) -> Void, reset: @escaping (Int) -> Void) -> MetalImageView {
+        var v = self
+        v.onKnot = grab
+        v.onKnotReset = reset
+        return v
+    }
 
     init(texture: MTLTexture?, compare: MTLTexture? = nil, tool: ImageTool = .pan, onStroke: ((StrokePhase, CGPoint) -> Void)? = nil,
          shape: ShapeOverlay? = nil, onGrab: ((ShapeHandle?) -> Void)? = nil,
@@ -86,6 +128,8 @@ struct MetalImageView: NSViewRepresentable {
         view.onKey = onKey
         view.onRotate = onRotate
         view.onGrab = onGrab
+        view.onKnot = onKnot
+        view.onKnotReset = onKnotReset
         view.brushSettings = brushSettings
         view.brush = brush
         view.zoomController = zoomController
@@ -119,6 +163,8 @@ final class ImageMTKView: MTKView, MTKViewDelegate {
     var onKey: ((NSEvent) -> Bool)?
     var onRotate: ((Double, Bool) -> Void)?
     var onGrab: ((ShapeHandle?) -> Void)?
+    var onKnot: ((Int?) -> Void)?
+    var onKnotReset: ((Int) -> Void)?
     var brushSettings: (() -> AnyView)?
     var brush: Binding<Brush>?
     weak var zoomController: CanvasZoom?
@@ -233,7 +279,12 @@ final class ImageMTKView: MTKView, MTKViewDelegate {
 
     func setMarks(_ m: SelectionMarks?) {
         guard m != marksUI.marks else { return }
+        let hadMesh = marksUI.marks?.mesh != nil
         marksUI.marks = m
+        if m?.mesh == nil {
+            marksUI.hoveredKnot = nil
+            if hadMesh, mouseInside { NSCursor.arrow.set() }
+        }
         marksUI.layout { viewPoint(fromTexture: $0) }
     }
 
@@ -478,6 +529,13 @@ final class ImageMTKView: MTKView, MTKViewDelegate {
                 if h != shapeUI.hovered { shapeUI.hovered = h; layoutShape() }
                 shapeUI.cursor(for: h, toView: { viewPoint(fromTexture: $0) }, dragging: painting).set()
             }
+            if marksUI.marks?.mesh != nil {
+                // Gitter: Knoten unter der Maus hervorheben; gezogen wird auch dazwischen, daher überall die Hand.
+                let active = mouseInside && !spaceDown && tool == .drag
+                let k = active && !painting ? marksUI.hitKnot(lastMouse) { viewPoint(fromTexture: $0) } : nil
+                if !painting, k != marksUI.hoveredKnot { marksUI.hoveredKnot = k; marksUI.layout { viewPoint(fromTexture: $0) } }
+                if active { (painting ? NSCursor.closedHand : NSCursor.openHand).set() }
+            }
             if mouseInside, cropActive {
                 let h = cropUI.hit(imagePoint(lastMouse), tol: cropTolerance, flags: NSEvent.modifierFlags)
                 cropUI.cursor(h).set()
@@ -629,6 +687,11 @@ final class ImageMTKView: MTKView, MTKViewDelegate {
         if overSplit(p) { draggingSplit = true; return }
         if e.modifierFlags.contains(.control), case .brush = tool, brushSettings != nil { showBrushSettings(at: p); return }
         if isBrush, onStroke != nil {
+            if tool == .drag, marksUI.marks?.mesh != nil {
+                let k = marksUI.hitKnot(p) { viewPoint(fromTexture: $0) }
+                if e.clickCount == 2, let k { onKnotReset?(k); return }
+                onKnot?(k)
+            }
             painting = true
             if tool == .drag {
                 let h = shapeUI.hit(p) { viewPoint(fromTexture: $0) }

@@ -14,6 +14,8 @@ final class CropModel {
     var straighten = false
     var aspect = AspectRatio.original
     private var lineStart: CGPoint?
+    /// Aus dem Export gekommen: Bilder, mit denen es nach „Fertig“ dorthin zurückgeht (`AppModel.cropEnded`).
+    @ObservationIgnored var exportReturn: (extras: [PhotoInfo], open: Bool)?
 
     /// Wirkt der Zuschnitt in der gezeigten Ansicht? Nicht auf einzelnen Aufnahmen einer Serie vor dem Kombinieren.
     func applies(_ app: AppModel) -> Bool {
@@ -31,6 +33,8 @@ final class CropModel {
     /// Prüfen und Einpassen: auf dem Composite gegen die Fläche, die alle Ebenen abdecken, auf einer Aufnahme gegen
     /// den Bildrand.
     private struct Geometry {
+        /// Gezeigtes Bild in Pixeln und wie viele Pixel der vollen Auflösung eines davon misst.
+        var width: Double, height: Double, fullScale: Double
         var baseAspect: Double
         var isValid: (CropRect) -> Bool
         var fit: (CropRect, Bool) -> CropRect
@@ -42,13 +46,15 @@ final class CropModel {
         if app.station == .light {
             let engine = app.engine
             guard engine.width > 0 else { return nil }
-            return Geometry(baseAspect: Double(engine.width) / Double(engine.height),
+            return Geometry(width: Double(engine.width), height: Double(engine.height), fullScale: engine.fullScale,
+                            baseAspect: Double(engine.width) / Double(engine.height),
                             isValid: { engine.cropIsValid(p, $0) }, fit: { engine.fitCrop(p, $0, grow: $1) },
                             auto: { engine.autoCrop(p, aspect: $0) })
         }
         guard let t = app.lightUI.output else { return nil }
         let W = Double(t.width), H = Double(t.height)
-        return Geometry(baseAspect: W / H, isValid: { $0.liesInside(width: W, height: H) },
+        let full = p.frames.first.map { Double(max($0.info.width, $0.info.height)) / max(W, H) } ?? 1
+        return Geometry(width: W, height: H, fullScale: max(full, 1), baseAspect: W / H, isValid: { $0.liesInside(width: W, height: H) },
                         fit: { $0.fitted(width: W, height: H, grow: $1) },
                         auto: { CropRect.centered(aspect: $0.value(baseAspect: W / H), baseAspect: W / H) })
     }
@@ -116,6 +122,19 @@ final class CropModel {
         guard app.project?.crop != nil else { return }
         app.checkpoint()
         app.project?.crop = nil
+    }
+
+    /// Pfeiltasten: Rahmen um `step` Pixel der vollen Auflösung verschieben (x/y: Richtung wie beim Ziehen,
+    /// y nach unten). Ohne Zuschnitt vom Vorschlag aus; am Rand gleitet er entlang.
+    func nudge(_ app: AppModel, x: Double, y: Double, step: Double) {
+        guard let g = geometry(app) else { return }
+        var c = proposal(app, g)
+        if !g.isValid(c) { c = g.fit(c, false) }
+        let d = step / g.fullScale
+        let moved = c.moved(dx: x * d, dy: y * d, width: g.width, height: g.height, isValid: g.isValid)
+        guard moved != app.project?.crop else { return }
+        app.checkpoint()
+        app.project?.crop = moved
     }
 
     /// Größe ändern, Mitte und Seitenverhältnis bleiben.
@@ -222,7 +241,7 @@ struct CropPanel: View {
 
     var body: some View {
         Panel(tr("Zuschnitt"), icon: "crop", id: "edit.crop",
-              help: tr("Ecken ziehen = Größe (bei „Frei“ auch Kanten; ⇧ hält das Verhältnis, ⌥ um die Mitte). Innen ziehen = verschieben, außerhalb ziehen oder ⌘ = drehen, ⇧ beim Klicken = neuer Zuschnitt. Über den gültigen Bereich hinaus geht es nicht."),
+              help: tr("Ecken ziehen = Größe (bei „Frei“ auch Kanten; ⇧ hält das Verhältnis, ⌥ um die Mitte). Innen ziehen = verschieben, außerhalb ziehen oder ⌘ = drehen, ⇧ beim Klicken = neuer Zuschnitt. Über den gültigen Bereich hinaus geht es nicht. Pfeiltasten verschieben den Rahmen (⇧ = 10 px, ⌥ = ¼ px)."),
               accessory: {
             IconToggle("crop", CommandID.toolCrop.tooltip, isOn: Binding { crop.active } set: { on in
                 if on { crop.activate(app, straighten: false) } else { crop.finish() }

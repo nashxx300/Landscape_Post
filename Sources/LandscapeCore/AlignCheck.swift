@@ -37,6 +37,10 @@ public struct AlignResidual: Equatable, Sendable {
     /// Versatz je Zelle; nur gültig, wo `measured`.
     public var dx: [Float], dy: [Float]
     public var measured: [Bool]
+    /// Zellen mit gleich starken Kanten in beiden Bildern, aber ohne Übereinstimmung: weit daneben (oder bewegt).
+    public var unmatched: [Bool] = []
+    /// Zahl der Zellen mit Struktur in beiden Bildern.
+    public var structured = 0
 
     public var shifts: [Float] { zip(zip(dx, dy), measured).compactMap { $1 ? hypot($0.0, $0.1) : nil } }
     /// Anteil der Zellen mit genug Struktur für eine Messung.
@@ -45,16 +49,22 @@ public struct AlignResidual: Equatable, Sendable {
     /// 90-%-Wert: unempfindlich gegen einzelne Fehlmessungen, zeigt aber, wenn ein Bildteil nicht passt.
     public var p90: Double { Self.quantile(shifts, 0.9) }
 
+    /// Anteil der Zellen ohne Übereinstimmung an denen mit Struktur.
+    public var unmatchedFraction: Double { Double(unmatched.filter { $0 }.count) / Double(max(structured, 1)) }
+    /// Ein nennenswerter Bildteil passt gar nicht: Der gemessene Versatz der übrigen Zellen sagt dann zu wenig.
+    public var partlyLost: Bool { unmatchedFraction >= 0.15 }
+
     /// Grün bis 1,5 px, gelb bis 4 px, sonst rot (90-%-Wert). Weniger als 4 messbare Zellen → unbekannt (dunkle
     /// Bilder haben oft nur wenige, aber eindeutige Zellen am Horizont).
     public var rating: Rating {
         guard measured.filter({ $0 }).count >= 4 else { return .unknown }
-        return p90 <= 1.5 ? .good : p90 <= 4 ? .fair : .poor
+        return p90 > 4 ? .poor : p90 > 1.5 || partlyLost ? .fair : .good
     }
 
     public var summary: String {
         guard rating != .unknown else { return tr("nicht messbar (zu wenig Struktur)") }
-        return String(format: tr("Versatz meist %.1f px, bis %.1f px"), median, p90)
+        let text = String(format: tr("Versatz meist %.1f px, bis %.1f px"), median, p90)
+        return partlyLost ? text + String(format: tr(" · %.0f %% ohne Übereinstimmung"), unmatchedFraction * 100) : text
     }
 
     static func quantile(_ v: [Float], _ q: Double) -> Double {
@@ -97,8 +107,22 @@ extension CompositeEngine {
         for g in 0..<(cols * rows) where cc[g] > 0 && hypot(cx[g], cy[g]) * up > 8 && (conf[g] == 0 || hypot(sx[g], sy[g]) < 2) {
             sx[g] = cx[g] * up; sy[g] = cy[g] * up; conf[g] = cc[g]
         }
+        // Ohne Treffer, obwohl beide Bilder dort gleich starke Kanten haben: Der Versatz liegt außerhalb des
+        // Suchbereichs. Unschärfe (Fokusreihe) hat in einem der Bilder deutlich schwächere Kanten und zählt nicht.
+        // Gemessen: grob verzogenes Gitter 33 % der Felder mit Struktur, stark unscharfe Fokusreihe 7 %, HDR-Reihe 7 %.
+        let hp = max(32, Int(1.5 * Double(A.w) / Double(cols)))
+        var structured = 0, unmatched = [Bool](repeating: false, count: cols * rows)
+        for g in 0..<(cols * rows) {
+            let cx = Int((Double(g % cols) + 0.5) / Double(cols) * Double(A.w))
+            let cy = Int((Double(g / cols) + 0.5) / Double(rows) * Double(A.h))
+            let va = Self.variance(A.v, A.w, A.h, cx, cy, hp), vb = Self.variance(B.v, A.w, A.h, cx, cy, hp)
+            guard va > 0.002, vb > 0.002 else { continue }
+            structured += 1
+            unmatched[g] = conf[g] == 0 && min(va, vb) > 0.64 * max(va, vb)   // Streuung ≥ 80 %
+        }
         let k = Float(fullBaseWidth > 0 ? fullBaseWidth / Double(A.w) : 1)
-        return AlignResidual(cols: cols, rows: rows, dx: sx.map { $0 * k }, dy: sy.map { $0 * k }, measured: conf.map { $0 > 0 })
+        return AlignResidual(cols: cols, rows: rows, dx: sx.map { $0 * k }, dy: sy.map { $0 * k }, measured: conf.map { $0 > 0 },
+                             unmatched: unmatched, structured: structured)
     }
 
     /// Kantenstärke (zentrale Differenzen nach leichter Glättung), auf das 99-%-Quantil normiert (0…1).
@@ -135,8 +159,7 @@ extension CompositeEngine {
         if mode == 1 || mode == 2 {
             for (src, dst, g) in [(base, lb, Float(1)), (layer, ll, gain)] {
                 ctx.dispatch(cb, "alignLuma", [src, dst]) { $0.set(g, 0) }
-                ctx.dispatch(cb, "blur1", [dst, tmp]) { e in e.set(SIMD2<Int32>(1, 0), 0); e.set(Int32(5), 1); e.set(Float(1.5), 2) }
-                ctx.dispatch(cb, "blur1", [tmp, dst]) { e in e.set(SIMD2<Int32>(0, 1), 0); e.set(Int32(5), 1); e.set(Float(1.5), 2) }
+                ctx.blur(cb, dst, tmp: tmp, radius: 5, sigma: 1.5)
             }
         }
         ctx.dispatch(cb, "alignView", [base, layer, lb, ll, acc], grid: acc) {
@@ -211,11 +234,12 @@ extension CompositeEngine {
         return ManualAlign.fit(from: a, to: b, maxModel: model)
     }
 
-    /// Restfehler-Karte über ein Vergleichsbild legen: je Gitterzelle grün (≤ 1,5 px), gelb (≤ 4 px) oder rot,
-    /// halbdurchsichtig; nicht messbare Zellen bleiben frei.
+    /// Restfehler-Karte über ein Vergleichsbild legen: je Gitterzelle grün (≤ 1,5 px), gelb (≤ 4 px) oder rot
+    /// (auch Zellen ohne Übereinstimmung), halbdurchsichtig; nicht messbare Zellen bleiben frei.
     public func tintResidual(_ tex: MTLTexture, _ r: AlignResidual) {
         var v = [Float](repeating: -1, count: r.cols * r.rows)
         for g in v.indices where r.measured[g] { v[g] = hypot(r.dx[g], r.dy[g]) }
+        if r.partlyLost { for g in v.indices where r.unmatched[g] { v[g] = 1000 } }
         let grid = ctx.makeTexture(r.cols, r.rows, .r32Float, storage: .shared)
         grid.replace(region: MTLRegionMake2D(0, 0, r.cols, r.rows), mipmapLevel: 0, withBytes: v, bytesPerRow: r.cols * 4)
         let cb = ctx.queue.makeCommandBuffer()!

@@ -3,6 +3,12 @@ import LandscapeCore
 import LandscapeEditor
 import SwiftUI
 
+extension SessionFolderRole {
+    /// Name in der App. „Auswahl“ (aus Photo_sort) heißt hier „Beste“, damit es nicht mit den markierten Bildern
+    /// verwechselt wird; der Ordner auf der Platte bleibt.
+    var shownTitle: String { self == .selects ? tr("Beste") : loc(title) }
+}
+
 /// Ordner der Seitenleiste mit Unterordnern (für `OutlineGroup`).
 struct FolderNode: Identifiable, Hashable {
     let url: URL
@@ -17,278 +23,145 @@ struct FolderNode: Identifiable, Hashable {
     }
 }
 
-/// Seitenleiste der Bibliothek:
-/// Session-Ordner, Alben, intelligente Alben, Favoriten.
-struct SessionSidebarSections: View {
-    @Bindable var app: AppModel
-    let session: Session
-
-    var body: some View {
-        let _ = app.sessionRevision
-        Section("Session-Ordner") {
-            roleRow(.capture, folder: session.baseURL(.capture), recursive: true)
-                .finderDrop(app, into: nil)
-            if let kids = FolderNode.tree(session.baseURL(.capture)) {
-                ForEach(kids) { node in
-                    OutlineGroup(node, children: \.children) { n in
-                        folderRow(n.url, name: n.name).padding(.leading, 12).finderDrop(app, into: n.url)
-                    }
-                }
-            }
-            roleRow(.selects, folder: session.url(.selects), recursive: true)
-            Button { app.show(.projects) } label: {
-                row(loc(SessionFolderRole.projects.title), symbol: SessionFolderRole.projects.symbol,
-                    count: session.projectFiles().count, selected: app.library.source == .projects)
-            }
-            .buttonStyle(.plain)
-            roleRow(.output, folder: session.url(.output), recursive: true)
-            roleRow(.videos, folder: session.baseURL(.videos), recursive: true)
-            if let kids = FolderNode.tree(session.baseURL(.videos)) {
-                ForEach(kids) { node in
-                    OutlineGroup(node, children: \.children) { n in
-                        folderRow(n.url, name: n.name).padding(.leading, 12).finderDrop(app, into: n.url)
-                    }
-                }
-            }
-            roleRow(.trash, folder: session.url(.trash), recursive: false)
-                .contextMenu {
-                    Button("Papierkorb leeren …") { confirmEmpty = true }
-                }
-        }
-        .confirmationDialog("Session-Papierkorb leeren?", isPresented: $confirmEmpty) {
-            Button("In den Papierkorb von macOS legen", role: .destructive) { app.emptyTrash() }
-        } message: {
-            Text("Die Dateien landen im Papierkorb von macOS und lassen sich dort noch zurückholen.")
-        }
-
-        Section {
-            ForEach(session.manifest.albums) { a in
-                Button { app.show(.album(a.id)) } label: {
-                    row(a.name, symbol: "rectangle.stack", count: a.files.count, selected: app.library.source == .album(a.id))
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Auswahl hinzufügen") { app.addSelected(toAlbum: a.id) }
-                        .disabled(app.library.targets.isEmpty)
-                    Button("Umbenennen …") { app.sheet = .renameAlbum(a.id) }
-                    Button("Album löschen", role: .destructive) { app.updateSession { try $0.deleteAlbum(a.id) } }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Alben")
-                Spacer()
-                Button { app.sheet = .newAlbum } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless).tip(tr("Neues Album"))
-            }
-        }
-
-        Section {
-            ForEach(session.manifest.smartAlbums) { a in
-                Button { app.show(.smartAlbum(a.id)) } label: {
-                    row(a.name, symbol: "gearshape", count: nil, selected: app.library.source == .smartAlbum(a.id))
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Bearbeiten …") { app.sheet = .newSmartAlbum(a) }
-                    Button("Album löschen", role: .destructive) { app.updateSession { try $0.deleteAlbum(a.id) } }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Intelligente Alben")
-                Spacer()
-                Button { app.sheet = .newSmartAlbum(nil) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless).tip(tr("Neues intelligentes Album"))
-            }
-        }
-
-        Section {
-            ForEach(session.favoriteURLs, id: \.self) { u in
-                folderRow(u, name: u.lastPathComponent, symbol: "heart")
-                    .contextMenu {
-                        folderMenu(u)
-                        Divider()
-                        Button("Aus Favoriten entfernen") { app.updateSession { try $0.removeFavorite(u) } }
-                    }
-            }
-        } header: {
-            HStack {
-                Text("Favoriten")
-                Spacer()
-                Button { app.addFavoritePanel() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless).tip(tr("Ordner als Favorit hinzufügen"))
-            }
-        }
-    }
-
-    @State private var confirmEmpty = false
-
-    private func roleRow(_ role: SessionFolderRole, folder: URL, recursive: Bool) -> some View {
-        let count: Int? = role == .videos ? Session.imagesRecursive(in: folder).count : nil
-        return Button { app.show(.folder(folder, recursive: recursive)) } label: {
-            row(loc(role.title), symbol: role.symbol, count: count == 0 ? nil : count,
-                selected: app.library.source == .folder(folder, recursive: recursive),
-                badge: role == .capture && session.url(.capture) == folder ? tr("Ziel") : nil)
-        }
-        .buttonStyle(.plain)
-        .contextMenu { folderMenu(folder) }
-    }
-
-    private func folderRow(_ u: URL, name: String, symbol: String = "folder") -> some View {
-        Button { app.show(.folder(u, recursive: false)) } label: {
-            row(name, symbol: symbol, count: nil, selected: app.library.source == .folder(u, recursive: false),
-                badge: badge(u))
-        }
-        .buttonStyle(.plain)
-        .contextMenu { folderMenu(u) }
-    }
-
-    /// Kennzeichnet einen Ordner, der eine Aufgabe übernommen hat.
-    private func badge(_ u: URL) -> String? {
-        let u = u.standardizedFileURL
-        if session.url(.capture) == u { return tr("Ziel") }
-        if session.url(.selects) == u && session.baseURL(.selects) != u { return tr("Auswahl") }
-        if session.url(.output) == u && session.baseURL(.output) != u { return tr("Ausgabe") }
-        return nil
-    }
-
-    @ViewBuilder private func folderMenu(_ u: URL) -> some View {
-        Button("Als Capture-Ordner festlegen (Import-Ziel)") { app.updateSession { try $0.setFolder(.capture, u) } }
-        Button("Als Auswahl-Ordner festlegen\(CommandID.moveToSelects.hint)") { app.updateSession { try $0.setFolder(.selects, u) } }
-        Button("Als Ausgabe-Ordner festlegen") { app.updateSession { try $0.setFolder(.output, u) } }
-        Divider()
-        Button("Auswahl hierher verschieben") { app.moveSelected(to: u) }
-            .disabled(app.library.targets.isEmpty)
-        Button("Neuer Unterordner …") { app.sheet = .newFolder(u) }
-        if !session.manifest.favorites.contains(session.store(u)) {
-            Button("Zu Favoriten hinzufügen") { app.updateSession { try $0.addFavorite(u) } }
-        }
-        Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
-    }
-
-    private func row(_ title: String, symbol: String, count: Int?, selected: Bool, badge: String? = nil) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).frame(width: 16).foregroundStyle(selected ? Color.accentColor : .secondary)
-            Text(title).lineLimit(1).truncationMode(.middle)
-            if let badge {
-                Text(badge).font(.caption2).padding(.horizontal, 4)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.25)))
-            }
-            Spacer(minLength: 0)
-            if let count { Text("\(count)").font(.caption).foregroundStyle(.secondary) }
-        }
-        .fontWeight(selected ? .semibold : .regular)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Menüeinträge für ausgewählte Aufnahmen (Kontextmenü im Raster).
-struct SessionPhotoMenu: View {
-    @Bindable var app: AppModel
-    /// Angeklickte Aufnahme: Gehört sie nicht zur Auswahl, gilt der Befehl nur für sie (wie im Finder).
-    let clicked: URL
-
-    private func act(_ f: @escaping () -> Void) -> () -> Void {
-        {
-            let lib = app.library
-            if !lib.selection.contains(clicked) { lib.selection = [clicked]; lib.focused = clicked }
-            f()
-        }
-    }
-
-    var body: some View {
-        if app.library.card != nil {
-            Button("Von Karte löschen … (⌫)", role: .destructive, action: act {
-                app.confirmDeleteFromCard()
-            })
-            Divider()
-        } else if let s = app.session {
-            if app.isShowingTrash {
-                Button("Wiederherstellen", action: act { app.restoreFromTrash() })
-            } else {
-                Button("Nach Auswahl verschieben\(CommandID.moveToSelects.hint)", action: act { app.moveToSelects() })
-                Button("In den Session-Papierkorb\(CommandID.moveToTrash.hint)", action: act { app.moveToTrash() })
-            }
-            Menu("Verschieben nach") {
-                Button(loc(SessionFolderRole.capture.title) + tr(" (Ziel)"), action: act { app.moveSelected(to: s.url(.capture)) })
-                ForEach(allFolders(s), id: \.self) { u in
-                    Button(s.store(u), action: act { app.moveSelected(to: u) })
-                }
-                Divider()
-                ForEach(s.favoriteURLs, id: \.self) { u in
-                    Button("♥ " + u.lastPathComponent, action: act { app.moveSelected(to: u) })
-                }
-            }
-            Menu("Zu Album hinzufügen") {
-                ForEach(s.manifest.albums) { a in Button(a.name, action: act { app.addSelected(toAlbum: a.id) }) }
-                Divider()
-                Button("Neues Album …", action: act { app.sheet = .newAlbum })
-            }
-            if case .album = app.library.source {
-                Button("Aus Album entfernen", action: act { app.removeSelectedFromAlbum() })
-            }
-            Divider()
-        } else if app.library.folder != nil {
-            Button("Aus Quellordner löschen …", role: .destructive, action: act {
-                app.confirmDeleteFromCard()
-            })
-            Divider()
-        }
-        Button("Im Finder zeigen", action: act { app.revealInFinder(app.library.targets) })
-    }
-
-    private func allFolders(_ s: Session) -> [URL] {
-        func walk(_ n: [FolderNode]?) -> [URL] { (n ?? []).flatMap { [$0.url] + walk($0.children) } }
-        return [s.baseURL(.capture)] + walk(FolderNode.tree(s.baseURL(.capture))) + [s.url(.selects)]
-    }
-}
-
-/// Liste der Projekte im Projekte-Ordner.
+/// Übersicht der Varianten der Session: Art, Stand und letzte Änderung; ein Klick wählt, ein Doppelklick öffnet.
 struct ProjectsBrowser: View {
     @Bindable var app: AppModel
     let session: Session
 
+    private enum Sort: String { case modified, name }
+    private enum Show: String { case all, series, single }
+    @AppStorage("variants.sort") private var sort = Sort.modified
+    @AppStorage("variants.show") private var shown = Show.all
+    @State private var selected: URL?
+    /// Stand in Worten je Variante, im Hintergrund gelesen.
+    @State private var states: [URL: String] = [:]
+
+    private var lib: LibraryModel { app.library }
+
+    private var entries: [VariantEntry] {
+        let all = lib.variantEntries.filter { e in
+            shown == .all || (shown == .series) == (e.kind == .series)
+        }
+        return sort == .modified ? all : all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     var body: some View {
-        let _ = app.sessionRevision
-        let files = session.projectFiles()
-        ScrollView {
-            if files.isEmpty {
-                Text("Noch keine Varianten. In „Sichten“ eine Serie wählen und „Variante erstellen“.")
-                    .foregroundStyle(.secondary).padding(40)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("Anzeigen", selection: $shown) {
+                    Text("Alle").tag(Show.all)
+                    Text("Serien").tag(Show.series)
+                    Text("Einzelbilder").tag(Show.single)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer()
+                Picker("Sortieren", selection: $sort) {
+                    Text("Letzte Änderung").tag(Sort.modified)
+                    Text("Name").tag(Sort.name)
+                }
+                .fixedSize()
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 12)], spacing: 12) {
-                ForEach(files, id: \.self) { u in
-                    let p = try? Project.load(from: u)
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let f = p?.frames.first?.url {
-                            ThumbnailImage(url: f, size: 400).frame(height: 140)
-                        } else {
-                            Rectangle().fill(.quaternary).frame(height: 140)
-                        }
-                        Text(u.deletingPathExtension().lastPathComponent).font(.headline).lineLimit(1)
-                        if let p {
-                            Text("\(p.frames.count) Aufnahmen · \(p.layers.count) Ebenen · \(p.adjustments.count) Anpassungen")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(app.projectURL == u ? Color.accentColor.opacity(0.2) : .clear))
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { app.load(u) }
-                    .contextMenu {
-                        Button("Öffnen") { app.load(u) }
-                        Button("Duplizieren") { app.duplicateVariant(u) }
-                        Button("Umbenennen …") { app.sheet = .renameVariant(u) }
-                        Divider()
-                        Button("Im Finder zeigen") { app.revealInFinder([u]) }
-                        Divider()
-                        Button("In den Papierkorb …", role: .destructive) { app.deleteVariant(u) }
+            .controlSize(.small)
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            Divider()
+            ScrollView {
+                if lib.variantsLoaded && lib.variantEntries.isEmpty && lib.unreadableVariants.isEmpty {
+                    Text("Noch keine Varianten. In „Sichten“ eine Serie wählen und „Variante erstellen“.")
+                        .foregroundStyle(.secondary).padding(40)
+                } else if !lib.variantEntries.isEmpty && entries.isEmpty {
+                    Text("Keine Variante dieser Art.").foregroundStyle(.secondary).padding(40)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 12)], spacing: 12) {
+                    ForEach(entries) { e in card(e) }
+                    if shown == .all {
+                        ForEach(lib.unreadableVariants, id: \.self) { u in unreadableCard(u) }
                     }
                 }
+                .padding(12)
             }
-            .padding(12)
         }
+        .onAppear {
+            app.saveNow()
+            app.refreshVariants()
+        }
+        .task(id: lib.variantEntries) {
+            let urls = lib.variantEntries.map(\.url)
+            states = await Task.detached(priority: .utility) {
+                var out: [URL: String] = [:]
+                for u in urls {
+                    if let p = try? Project.load(from: u) { out[u] = Self.state(p) }
+                }
+                return out
+            }.value
+        }
+    }
+
+    /// Nur, was aus den gespeicherten Daten sicher hervorgeht.
+    nonisolated private static func state(_ p: Project) -> String {
+        var parts: [String] = []
+        let developed = !p.develop.sameValues(as: .standard) || p.frames.contains { !$0.adjustments.isEmpty }
+        if p.frames.count > 1 && p.workflow == .landscape {
+            parts.append(p.layers.isEmpty ? tr("noch nicht aufgebaut") : tr("Ebenen aufgebaut"))
+        }
+        if !p.adjustments.isEmpty || !p.backgroundLook.isNeutral { parts.append(tr("mit Licht & Farbe")) }
+        if developed { parts.append(parts.isEmpty ? tr("nur entwickelt") : tr("entwickelt")) }
+        if p.crop != nil { parts.append(tr("zugeschnitten")) }
+        return parts.isEmpty ? tr("unbearbeitet") : parts.joined(separator: " · ")
+    }
+
+    private func card(_ e: VariantEntry) -> some View {
+        let open = app.projectURL?.standardizedFileURL == e.url.standardizedFileURL
+        return VStack(alignment: .leading, spacing: 4) {
+            if let f = e.photos.first {
+                ThumbnailImage(url: f, size: 400).frame(height: 140).frame(maxWidth: .infinity)
+            } else {
+                Rectangle().fill(.quaternary).frame(height: 140)
+            }
+            HStack(spacing: 4) {
+                Text(e.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if open {
+                    Text("offen").font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
+                }
+            }
+            Group {
+                Text(e.kindText)
+                Text(states[e.url] ?? " ")
+                Text("Geändert \(e.changedText)")
+            }
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(open ? Color.accentColor.opacity(0.2) : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected == e.url ? Color.accentColor : .clear, lineWidth: 2))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { app.load(e.url) }
+        .simultaneousGesture(TapGesture().onEnded { selected = e.url })
+        .contextMenu { menu(e.url) }
+    }
+
+    private func unreadableCard(_ u: URL) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(.quaternary).frame(height: 140)
+            Text(u.deletingPathExtension().lastPathComponent).font(.headline).lineLimit(1)
+            Text("nicht lesbar").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(8)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { app.load(u) }
+        .contextMenu { menu(u) }
+    }
+
+    @ViewBuilder private func menu(_ u: URL) -> some View {
+        Button("Öffnen") { app.load(u) }
+        Button("Duplizieren") { app.duplicateVariant(u) }
+        Button("Umbenennen …") { app.sheet = .renameVariant(u) }
+        Divider()
+        Button("Im Finder zeigen") { app.revealInFinder([u]) }
+        Divider()
+        Button("In den Papierkorb …", role: .destructive) { app.deleteVariant(u) }
     }
 }
 
@@ -304,7 +177,9 @@ struct SessionSheetView: View {
         case .importImages: ImportSheet(app: app)
         case .newAlbum:
             NameSheet(title: tr("Neues Album"), prompt: tr("Name"), initial: tr("Album"),
-                      note: app.library.targets.isEmpty ? nil : tr("\(app.library.targets.count) ausgewählte Aufnahmen kommen hinein.")) { name in
+                      note: app.library.targets.isEmpty ? nil
+                        : app.library.targets.count == 1 ? tr("1 ausgewählte Aufnahme kommt hinein.")
+                        : tr("\(app.library.targets.count) ausgewählte Aufnahmen kommen hinein.")) { name in
                 let files = app.library.targets
                 app.updateSession { _ = try $0.addAlbum(name, files: files) }
             }
@@ -313,7 +188,8 @@ struct SessionSheetView: View {
             NameSheet(title: tr("Album umbenennen"), prompt: tr("Name"), initial: a?.name ?? "") { name in
                 app.updateSession { try $0.renameAlbum(id, to: name) }
             }
-        case .chooseSession(let series): ChooseSessionSheet(app: app, series: series)
+        case .chooseSession(let purpose): ChooseSessionSheet(app: app, purpose: purpose)
+        case .copyIntoSession(let request): CopySheet(app: app, request: request)
         case .renameVariant(let u):
             NameSheet(title: tr("Variante umbenennen"), prompt: tr("Name"), initial: u.deletingPathExtension().lastPathComponent) { name in
                 app.renameVariant(u, to: name)
@@ -328,7 +204,7 @@ struct SessionSheetView: View {
                 do {
                     try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
                 } catch {
-                    app.library.status = "\(error.localizedDescription)"
+                    app.library.status = error.localizedDescription
                 }
                 app.sessionRevision += 1
             }
@@ -340,7 +216,7 @@ struct SessionSheetView: View {
                     try s.makeTemplate(name: name).save()
                     app.library.status = tr("Vorlage „\(name)“ gesichert")
                 } catch {
-                    app.library.status = "\(error)"
+                    app.library.status = error.localizedDescription
                 }
             }
         }
@@ -380,6 +256,39 @@ struct NameSheet: View {
     }
 }
 
+/// Rückfrage, bevor Aufnahmen von außerhalb (Karte, fremder Ordner) in die Session kopiert werden.
+struct CopySheet: View {
+    let app: AppModel
+    let request: CopyRequest
+    @State private var silent = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let n = request.plan?.toCopy ?? 0, folder = request.folderName
+        VStack(alignment: .leading, spacing: 12) {
+            Text("In die Session kopieren?").font(.headline)
+            Text(n == 1
+                 ? tr("1 Aufnahme wird nach „\(folder)“ kopiert; das Original bleibt, wo es ist.")
+                 : tr("\(n) Aufnahmen werden nach „\(folder)“ kopiert; die Originale bleiben, wo sie sind."))
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Nicht mehr fragen", isOn: $silent)
+                .tip(tr("Unter Einstellungen wieder einschaltbar"))
+            HStack {
+                Spacer()
+                Button("Abbrechen") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Kopieren und bearbeiten") {
+                    if silent { UserDefaults.standard.set(true, forKey: OutsideImport.suppressKey) }
+                    dismiss()
+                    app.copyIntoSession(request)
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(width: 380)
+        .padding(20)
+    }
+}
+
 /// Dialog „Neue Session“. Ohne Fenster-Modell (aus der Session-Verwaltung) geht immer ein neues Fenster auf.
 struct NewSessionSheet: View {
     var app: AppModel?
@@ -412,13 +321,13 @@ struct NewSessionSheet: View {
                     ForEach(templates) { Text($0.name).tag($0.name) }
                 }
                 .tip(SettingHelp.tooltip(tr("Vorlage")))
-                if canReuseWindow && app?.pendingSeries == nil {
+                if canReuseWindow && app?.pendingPurpose == nil {
                     Toggle("In neuem Fenster öffnen", isOn: $inNewWindow)
                         .tip(SettingHelp.tooltip(tr("In neuem Fenster öffnen")))
                 }
                 Section("Ordner") {
                     ForEach(SessionFolderRole.allCases) { r in
-                        TextField(loc(r.title), text: Binding(get: { folderNames[r] ?? r.defaultName },
+                        TextField(r.shownTitle, text: Binding(get: { folderNames[r] ?? r.defaultName },
                                                          set: { folderNames[r] = $0 }))
                     }
                 }
@@ -432,7 +341,7 @@ struct NewSessionSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Abbrechen") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Abbrechen") { app?.pendingPurpose = nil; dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Anlegen", action: create).keyboardShortcut(.defaultAction)
                     .disabled(NameTemplate.safe(name).isEmpty)
             }
@@ -464,12 +373,12 @@ struct NewSessionSheet: View {
         do {
             s = try Session.create(name: name, in: parent, template: t)
         } catch {
-            self.error = tr("Session anlegen fehlgeschlagen: \(error)")
+            self.error = tr("Session anlegen fehlgeschlagen: \(error.localizedDescription)")
             return
         }
         dismiss()
         // Für eine Variante aus einem Ordner ohne Session: immer dieses Fenster.
-        if let app, !canReuseWindow || !inNewWindow || app.pendingSeries != nil {
+        if let app, !canReuseWindow || !inNewWindow || app.pendingPurpose != nil {
             app.replaceSession(with: s)
         } else {
             Workspace.shared.openSession(s.root)
@@ -478,11 +387,23 @@ struct NewSessionSheet: View {
 }
 
 /// Varianten gibt es nur in einer Session: Aus einem Ordner ohne Session wählt man hier, wohin
-/// die Aufnahmen importiert werden und die Variante entsteht.
+/// die Aufnahmen importiert werden, bevor die Variante entsteht bzw. die Schnellbearbeitung öffnet.
 struct ChooseSessionSheet: View {
     @Bindable var app: AppModel
-    let series: Series
+    let purpose: ImportPurpose
     @Environment(\.dismiss) private var dismiss
+
+    private var explanation: String {
+        let n = purpose.photos.count
+        switch purpose {
+        case .variant:
+            return n == 1
+                ? tr("Varianten gibt es nur in einer Session. Die Aufnahme wird in deren Capture-Ordner kopiert, dann entsteht dort die Variante.")
+                : tr("Varianten gibt es nur in einer Session. Die \(n) Aufnahmen werden in deren Capture-Ordner kopiert, dann entsteht dort die Variante.")
+        case .bulkEdit:
+            return tr("Die Schnellbearbeitung speichert Varianten, und die gibt es nur in einer Session. Die Aufnahmen werden vorher in deren Capture-Ordner kopiert.")
+        }
+    }
 
     private var openSessions: [AppModel] { Workspace.shared.models.filter { $0.session != nil } }
     private var recent: [URL] {
@@ -493,7 +414,7 @@ struct ChooseSessionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("In welche Session?").font(.headline)
-            Text("Varianten gibt es nur in einer Session. Die \(series.photos.count) Aufnahmen werden in deren Capture-Ordner kopiert, dann entsteht dort die Variante.")
+            Text(explanation)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List {
                 if !openSessions.isEmpty {
@@ -518,9 +439,9 @@ struct ChooseSessionSheet: View {
                     pick(url: u)
                 }
                 Button("Neue Session …") {
-                    app.pendingSeries = series
+                    app.pendingPurpose = purpose
+                    app.present(.newSession)
                     dismiss()
-                    DispatchQueue.main.async { app.sheet = .newSession }
                 }
                 Spacer()
                 Button("Abbrechen") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -532,7 +453,7 @@ struct ChooseSessionSheet: View {
     private func pick(model m: AppModel) {
         dismiss()
         m.bringToFront()
-        m.createProject(from: series)
+        m.start(purpose)
     }
 
     private func pick(url: URL) {
@@ -540,7 +461,7 @@ struct ChooseSessionSheet: View {
         dismiss()
         // Dieses Fenster zeigt nur einen Ordner: Es übernimmt die Session.
         app.openSession(at: url)
-        if app.session != nil { app.createProject(from: series) }
+        if app.session != nil { app.start(purpose) }
     }
 }
 
@@ -554,7 +475,9 @@ struct FinderDrop: ViewModifier {
         content
             .background(targeted ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 5))
             .dropDestination(for: URL.self) { urls, _ in
-                let files = urls.filter(\.isFileURL)
+                // Aus dem eigenen Raster gezogene Bilder sind schon da; nur Fremdes importieren.
+                let shown = Set(app.library.photos.map { $0.url.standardizedFileURL })
+                let files = urls.filter { $0.isFileURL && !shown.contains($0.standardizedFileURL) }
                 guard !files.isEmpty, app.session != nil else { return false }
                 app.importDropped(files, into: folder)
                 return true
@@ -600,7 +523,7 @@ struct SmartAlbumSheet: View {
             }
             .formStyle(.grouped)
             .frame(width: 400, height: 280)
-            Text("Durchsucht Aufnahmen, Auswahl und Favoriten der Session (nicht Ausgabe und Papierkorb).")
+            Text("Durchsucht Aufnahmen, Beste und Favoriten der Session (nicht Ausgabe und Papierkorb).")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()

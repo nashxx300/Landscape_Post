@@ -23,6 +23,13 @@ public struct DevelopSettings: Codable, Equatable, Sendable {
     public var noiseReduction: Double?
     /// Vignette nach der Profilkorrektur: negativ = Ränder dunkler (Profilvignette teilweise zurück).
     public var vignette = 0.0
+    /// Rechenart der Entwicklung. Fehlt der Schlüssel in der Datei (nil), rechnet die Variante wie früher (1).
+    /// 2 = Regler ab 0.5.7, 3 = Farben um die Sonne, Tiefen, Himmels- und Motivmaske ab 0.5.8,
+    /// 4 = Himmelsmaske mit Tiefenmodell ab 0.5.9.
+    public static let currentProcess = 4
+    public var process: Int? = DevelopSettings.currentProcess
+    /// Rechnet noch mit den ursprünglichen Reglern (Rechenart 1).
+    public var isLegacy: Bool { (process ?? 1) < 2 }
 
     public init() {}
 
@@ -82,33 +89,32 @@ public struct DevelopSettings: Codable, Equatable, Sendable {
         d.shadows = 28
         d.whites = 8
         d.blacks = -10
-        d.clarity = 15
-        d.dehaze = 10
+        d.clarity = 18
+        d.dehaze = 14
         d.vibrance = 10
         return d
     }
 
-    /// Startpunkt für die Milchstraße: kühler Weißabgleich (≈ 3900 K) gegen das orange Streulicht, aufhellen,
-    /// Lichter schützen, Schwarz setzen, Klarheit und Dunst für die Struktur der Milchstraße, kaum schärfen (nur Kanten,
-    /// der Himmel bleibt glatt).
+    /// Startpunkt für die Milchstraße: Weißabgleich der Kamera mit etwas Magenta gegen den Grünstich (eine feste
+    /// Temperatur machte Aufnahmen mit 3000–3600 K orange), aufhellen, Tiefen und Schwarz senken, damit sich die
+    /// Milchstraße vom Himmel abhebt, Klarheit und Dunst für ihre Struktur, kaum schärfen (nur Kanten, der Himmel
+    /// bleibt glatt).
     public static var milkyWay: DevelopSettings {
         var d = DevelopSettings()
-        d.temperature = 3900
-        d.tint = 8
+        d.tint = 7
         d.exposure = 0.7
-        d.contrast = 10
-        d.highlights = -40
-        d.shadows = 20
-        d.whites = 15
-        d.blacks = -20
-        d.clarity = 20
-        d.dehaze = 15
-        d.vibrance = 15
+        d.contrast = 15
+        d.highlights = -30
+        d.shadows = -25
+        d.whites = 20
+        d.blacks = -25
+        d.clarity = 35
+        d.dehaze = 30
+        d.vibrance = 8
         d.sharpen.amount = 25
         d.sharpen.radius = 1.0
         d.sharpen.detail = 25
         d.sharpen.masking = 70
-        d.hsl.luminance[5] = -15
         return d
     }
 }
@@ -119,8 +125,18 @@ public struct FrameAdjust: Codable, Equatable, Sendable {
     public var exposure = 0.0
     public var highlights = 0.0
     public var shadows = 0.0
+    public var whites = 0.0
+    public var blacks = 0.0
     public init() {}
     public var isZero: Bool { self == FrameAdjust() }
+
+    enum CodingKeys: String, CodingKey { case exposure, highlights, shadows, whites, blacks }
+    /// Ältere Projektdateien kennen Weiß und Schwarz noch nicht.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        exposure = try c.value(.exposure, 0.0); highlights = try c.value(.highlights, 0.0); shadows = try c.value(.shadows, 0.0)
+        whites = try c.value(.whites, 0.0); blacks = try c.value(.blacks, 0.0)
+    }
 }
 
 /// Einstellungen für Time-Blend (Day-to-Night) und Time-Slice (Zeitscheiben).
@@ -301,7 +317,30 @@ public struct Project: Codable, Equatable, Sendable {
     public var timeBlend = TimeBlendConfig()
 
     /// Was in Licht & Farbe auf das Composite gerechnet wird: Hintergrund-Look, dann die Ebenen.
-    public var lightStack: [Adjustment] { (backgroundLook.isNeutral ? [] : [backgroundLook]) + adjustments }
+    public var lightStack: [Adjustment] { stamped((backgroundLook.isNeutral ? [] : [backgroundLook]) + adjustments) }
+
+    /// Rechnet mit einer früheren Rechenart und lässt sich umstellen.
+    public var usesOlderProcess: Bool { (develop.process ?? 1) < DevelopSettings.currentProcess }
+
+    /// Umstellen änderte nur die Himmelsmaske (0.5.8, Rechenart 3).
+    public var onlySkyIsOlder: Bool { develop.process == 3 && usesOlderProcess }
+
+    /// Umstellen kann das Bild ändern: Aus Rechenart 3 nur mit Himmelsebenen oder kombinierten Aufnahmen.
+    public var gainsFromCurrentProcess: Bool {
+        guard onlySkyIsOlder else { return usesOlderProcess }
+        return layers.count > 1 || allAdjustments.contains { $0.mask.skyEnabled }
+    }
+
+    /// Die Ausgangsbilder sind RAW (Lichterreserve): entscheidet die Basis, sonst die erste genutzte Aufnahme.
+    public var hasReserve: Bool {
+        let f = frames.first { $0.role == .base } ?? frames.first { $0.role != .unused }
+        return f.map { ImageLoader.rawExtensions.contains($0.url.pathExtension.lowercased()) } ?? false
+    }
+
+    /// Ebenen zum Rechnen mit Rechenart und Reserve versehen (nur zum Rendern, nie ins Projekt zurückschreiben).
+    public func stamped(_ list: [Adjustment]) -> [Adjustment] {
+        list.stamped(process: develop.process ?? 1, reserve: hasReserve)
+    }
 
     /// Ablauf (Landschaft, Einzelbild); ältere Varianten mit nur einer Aufnahme gelten als Einzelbild.
     public var workflow = Workflow.landscape
@@ -443,6 +482,29 @@ public struct CropRect: Codable, Equatable, Sendable {
         return r
     }
 
+    /// In der gedrehten Anzeige (dort steht der Rahmen gerade) um (dx, dy) Pixel eines Bildes W × H verschoben,
+    /// y nach unten. Geht das nicht ganz, gleitet der Rahmen am Rand des gültigen Bereichs entlang: jede Richtung
+    /// für sich so weit wie möglich. Gilt für Ziehen mit der Maus und die Pfeiltasten.
+    public func moved(dx: Double, dy: Double, width W: Double, height H: Double, isValid: (CropRect) -> Bool) -> CropRect {
+        let t = rotation * .pi / 180
+        func at(_ tx: Double, _ ty: Double) -> CropRect {
+            let ex = dx * tx, ey = dy * ty
+            var r = self
+            r.x += (cos(t) * ex + sin(t) * ey) / W
+            r.y += (-sin(t) * ex + cos(t) * ey) / H
+            return r
+        }
+        if isValid(at(1, 1)) || !isValid(at(0, 0)) { return at(1, 1) }
+        func bisect(_ ok: (Double) -> Bool) -> Double {
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<14 { let m = (lo + hi) / 2; if ok(m) { lo = m } else { hi = m } }
+            return lo
+        }
+        let tx = isValid(at(1, 0)) ? 1 : bisect { isValid(at($0, 0)) }
+        let ty = isValid(at(tx, 1)) ? 1 : bisect { isValid(at(tx, $0)) }
+        return at(tx, ty)
+    }
+
     /// Größter mittiger Zuschnitt mit Seitenverhältnis `aspect` (Breite/Höhe in Pixeln) in einem Bild mit `baseAspect`.
     public static func centered(aspect: Double, baseAspect: Double) -> CropRect {
         let k = aspect / baseAspect, w = min(1, k), h = min(1, 1 / k)
@@ -469,6 +531,7 @@ extension DevelopSettings {
         case "saturation": saturation = v
         case "vignette": vignette = v
         case "nr": noiseReduction = v
+        case "process": process = v.isFinite ? Int(min(max(v, 1), Double(Self.currentProcess))) : process
         case "lens": lensCorrection = v != 0
         case "sharpen" where parts.count == 2:
             switch parts[1] {

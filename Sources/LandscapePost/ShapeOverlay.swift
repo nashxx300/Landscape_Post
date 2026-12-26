@@ -159,8 +159,21 @@ final class SelectionMarkLayers {
     let plus = CAShapeLayer()
     let minus = CAShapeLayer()
     let quad = CAShapeLayer(), quadHandles = CAShapeLayer()
-    var layers: [CALayer] { [box, minus, plus, quad, quadHandles] }
+    let meshLines = CAShapeLayer(), meshKnots = CAShapeLayer(), meshHot = CAShapeLayer()
+    var layers: [CALayer] { [box, minus, plus, quad, quadHandles, meshLines, meshKnots, meshHot] }
     var marks: SelectionMarks?
+    /// Gitterknoten unter der Maus.
+    var hoveredKnot: Int?
+
+    /// Gitterknoten unter dem Punkt (Ansichtspunkte), Greifweite 12 pt wie bei den übrigen Anfassern.
+    func hitKnot(_ p: CGPoint, toView: (CGPoint) -> CGPoint) -> Int? {
+        guard let knots = marks?.mesh?.knots else { return nil }
+        let hits = knots.indices.map { k -> (Int, CGFloat) in
+            let v = toView(knots[k])
+            return (k, hypot(v.x - p.x, v.y - p.y))
+        }.filter { $0.1 < 12 }
+        return hits.min { $0.1 < $1.1 }?.0
+    }
 
     init() {
         box.fillColor = nil
@@ -173,6 +186,15 @@ final class SelectionMarkLayers {
         quadHandles.fillColor = NSColor.white.cgColor
         quadHandles.strokeColor = NSColor.systemYellow.cgColor
         quadHandles.lineWidth = 1.5
+        meshLines.fillColor = nil
+        meshLines.strokeColor = NSColor.systemYellow.cgColor
+        meshLines.lineWidth = 1
+        meshKnots.fillColor = NSColor.white.cgColor
+        meshKnots.strokeColor = NSColor.systemYellow.cgColor
+        meshKnots.lineWidth = 1.5
+        meshHot.fillColor = NSColor.controlAccentColor.cgColor
+        meshHot.strokeColor = NSColor.white.cgColor
+        meshHot.lineWidth = 1.5
         plus.fillColor = NSColor.systemGreen.cgColor
         minus.fillColor = NSColor.systemRed.cgColor
         for l in [plus, minus] {
@@ -207,6 +229,18 @@ final class SelectionMarkLayers {
         }
         quad.path = q
         quadHandles.path = qh
+        let ml = CGMutablePath(), mk = CGMutablePath(), mh = CGMutablePath()
+        if let mesh = m.mesh {
+            for line in mesh.lines { ml.addLines(between: line.map(toView)) }
+            for (k, knot) in mesh.knots.enumerated() {
+                let v = toView(knot), hot = k == mesh.selected || k == hoveredKnot
+                let r: CGFloat = hot ? 5.5 : 4
+                (hot ? mh : mk).addEllipse(in: CGRect(x: v.x - r, y: v.y - r, width: 2 * r, height: 2 * r))
+            }
+        }
+        meshLines.path = ml
+        meshKnots.path = mk
+        meshHot.path = mh
         let p = CGMutablePath(), n = CGMutablePath()
         let r: CGFloat = 6, s: CGFloat = 3
         for (pt, positive) in m.points {

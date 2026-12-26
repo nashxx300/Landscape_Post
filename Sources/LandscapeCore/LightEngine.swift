@@ -60,7 +60,7 @@ public final class LightEngine: @unchecked Sendable {
     var fillPlans: [Int: MTLTexture] = [:]
     /// Ergebnis aller Bausteine unter dem gerade bearbeiteten: Regler ziehen rechnet nur ab dort.
     /// `base` wird festgehalten: sonst kann eine neue Textur an derselben Adresse einen falschen Treffer erzeugen.
-    private var prefix: (key: Int, index: Int, tex: MTLTexture, base: MTLTexture)?
+    private(set) var prefix: (key: Int, index: Int, tex: MTLTexture, base: MTLTexture)?
     /// Größe der zuletzt gerenderten Arbeitsfläche.
     public private(set) var width = 0, height = 0
     /// Volle Auflösung / Arbeitsauflösung (Pinselradius gilt in voller Auflösung).
@@ -71,7 +71,9 @@ public final class LightEngine: @unchecked Sendable {
     var skyBase: MTLTexture?
     /// Hintergrund-Schätzung je Baustein „Lichtverschmutzung“, aus dem Bild an seiner Stelle im Stapel.
     var backgroundFits: [UUID: BgCoefGPU] = [:]
-    private var skyCache: (base: MTLTexture, tex: MTLTexture)?
+    private var skyCache: (base: MTLTexture, process: Int, tex: MTLTexture)?
+    /// Rechenart des Bausteins, der gerade kodiert wird (die Himmelsmaske hängt davon ab).
+    private var skyProcess = DevelopSettings.currentProcess
     /// Zuletzt gesuchter Himmel gefunden? nil, solange keine Ebene ihn braucht oder die Maske von außen kommt.
     public var skyFound: Bool? {
         withLock {
@@ -88,6 +90,8 @@ public final class LightEngine: @unchecked Sendable {
     var depthCache: (base: MTLTexture, tex: MTLTexture)?
     /// Motivmaske zum Bild `base`; `tex` nil = kein Motiv gefunden (auch das wird gemerkt, Vision ist langsam).
     var subjectCache: (base: MTLTexture, tex: MTLTexture?)?
+    /// Mit weiteren Tieren gesucht (ab Rechenart 3)? nil = Maske von außen, gilt für beide Rechenarten.
+    private var subjectCacheAnimals: Bool?
     /// Zuletzt gesuchtes Motiv gefunden? nil, solange keine Ebene eines braucht.
     public var subjectFound: Bool? { withLock { subjectCache.map { $0.tex != nil } } }
     /// Fertige Himmelsmaske statt der automatischen (Milchstraße: die Maske der Himmelsebene aus „Kombinieren“).
@@ -168,6 +172,8 @@ public final class LightEngine: @unchecked Sendable {
             if let st = stop, a.id == st.id {
                 if st.view < 0 { return true }
                 readback(a, acc, &cb)
+                // Reparatur: Die Maske liegt über dem ausgebesserten Bild, sonst stünde das Entfernte wieder da.
+                if a.kind == .repair, a.visible { try encode(cb, acc, a, view: 0) }
                 try encode(cb, acc, a, view: st.view)
                 return true
             }
@@ -177,9 +183,7 @@ public final class LightEngine: @unchecked Sendable {
                 try encode(cb, acc, a, view: 0)
             case .group(_, let kids):
                 var inner = ctx.makeTexture(acc.width, acc.height, acc.pixelFormat)
-                let b = cb.makeBlitCommandEncoder()!
-                b.copy(from: acc, to: inner)
-                b.endEncoding()
+                ctx.encodeCopy(cb, acc, to: inner)
                 if try render(kids, &inner, &cb, stop: stop) { acc = inner; return true }
                 try encode(cb, acc, a, view: 0, groupResult: inner)
             }
@@ -201,11 +205,13 @@ public final class LightEngine: @unchecked Sendable {
         e.skyBase = skySource
         e.depthCache = depthCache
         e.subjectCache = subjectCache
+        e.subjectCacheAnimals = subjectCacheAnimals
         e.subjectMaskOverride = subjectMaskOverride
         var acc = tex, buf = cb
         _ = try e.render(adjs.tree, &acc, &buf, stop: nil)
         depthCache = e.depthCache
         subjectCache = e.subjectCache
+        subjectCacheAnimals = e.subjectCacheAnimals
     }
 
     /// Maske eines Bausteins wurde von außen geändert (zählt wie ein Strich).
@@ -217,10 +223,10 @@ public final class LightEngine: @unchecked Sendable {
     private func prefixKey(_ base: MTLTexture, _ adjs: [Adjustment]) -> Int {
         var h = Hasher()
         h.combine(ObjectIdentifier(base))
-        let enc = JSONEncoder()
         for a in adjs {
-            h.combine(try? enc.encode(a))
+            h.combine(settings: a)
             h.combine(revisions[a.id] ?? 0)
+            h.combine(a.process); h.combine(a.reserve)
         }
         return h.finalize()
     }
@@ -257,7 +263,7 @@ public final class LightEngine: @unchecked Sendable {
         p.cbShadows = c3(cb.shadows); p.cbMids = c3(cb.midtones); p.cbHighs = c3(cb.highlights)
         let g = a.glow
         p.glow = SIMD4(Float(g.centerX), Float(g.centerY), Float(g.size), Float(g.spread))
-        p.glow2 = SIMD4(Float(g.count), 0, 0, 0)
+        p.glow2 = SIMD4(Float(g.count), a.process >= 3 ? 1 : 0, 0, 0)
         switch a.kind {
         case .glow: p.color = SIMD4(Float(g.color[0]), Float(g.color[1]), Float(g.color[2]), 1)
         default: p.color = SIMD4(Float(a.fillColor[0]), Float(a.fillColor[1]), Float(a.fillColor[2]), 1)
@@ -266,10 +272,11 @@ public final class LightEngine: @unchecked Sendable {
         case .hueSat:
             let h = a.hueSat
             p.extra0 = SIMD4(Float(h.hue / 360), Float(h.saturation / 100), Float(h.lightness / 100), h.colorize ? 1 : 0)
+            p.extra1.x = a.process >= 3 ? 1 : 0
         case .blackWhite:
             let w = a.blackWhite.weights.map { Float($0 / 100) }
             p.extra0 = SIMD4(w[0], w[1], w[2], 0)
-            p.extra1 = SIMD4(w[3], w[4], w[5], 0)
+            p.extra1 = SIMD4(w[3], w[4], w[5], a.process >= 3 ? 1 : 0)
         case .gradientMap:
             // Farben im Gamma-Raum, Reihenfolge Tiefen → Lichter (umgekehrt getauscht).
             var c = a.gradientMap.colors.map { col in SIMD4(col.map { Float(pow(max($0, 0), 1 / 2.2)) } + [0]) }
@@ -285,6 +292,7 @@ public final class LightEngine: @unchecked Sendable {
     /// auswerten, mit neuem Command Buffer weiter.
     private func readback(_ a: Adjustment, _ acc: MTLTexture, _ cb: inout MTLCommandBuffer) {
         guard a.kind == .skyBackground else { return }
+        skyProcess = a.process
         cb.commit(); cb.waitUntilCompleted()
         backgroundFits[a.id] = backgroundFit(acc, a)
         cb = ctx.queue.makeCommandBuffer()!
@@ -295,6 +303,7 @@ public final class LightEngine: @unchecked Sendable {
                 groupResult: MTLTexture? = nil) throws {
         var p = params(a, view: view)
         var res: MTLTexture = dummy4
+        skyProcess = a.process
         let lut: MTLTexture = dummy1
         var paint: MTLTexture = dummy4
         switch a.kind {
@@ -312,6 +321,9 @@ public final class LightEngine: @unchecked Sendable {
             p.source = 2
         case .vignette, .skyGradient, .depthMask:
             p.source = 1
+        case .repair where view != 0:
+            paint = strokesTexture(cb, acc, a)
+            p.source = 9
         case .repair:
             res = repairTexture(cb, acc, a)
             p.source = 0
@@ -344,7 +356,12 @@ public final class LightEngine: @unchecked Sendable {
         }
         var subject = dummy1
         if a.mask.subjectEnabled {
-            if let s = subjectTexture() { subject = s; p.subjectMode = a.mask.subjectInvert ? 2 : 1 } else { p.subjectMode = 3 }
+            if let s = subjectTexture(moreAnimals: a.process >= 3) {
+                subject = s
+                p.subjectMode = a.mask.subjectInvert ? 2 : 1
+            } else {
+                p.subjectMode = 3
+            }
         }
         ctx.dispatch(cb, "adjApply", [acc, res, paintMasks[a.id] ?? dummy1, paint, lut, sky, depth, subject], grid: acc) { $0.set(p, 0) }
     }
@@ -353,20 +370,25 @@ public final class LightEngine: @unchecked Sendable {
     func skyTexture(_ acc: MTLTexture) -> MTLTexture {
         if let o = skyMaskOverride { return o }
         guard let base = skyBase else { return dummy1 }
-        if let c = skyCache, c.base === base { return c.tex }
-        let t = ctx.autoSkyMask(base)
-        skyCache = (base, t)
+        // Alle Rechenarten vor 3 haben dieselbe Maske.
+        let process = max(skyProcess, 2)
+        if let c = skyCache, c.base === base, c.process == process { return c.tex }
+        let t = ctx.autoSkyMask(base, process: process)
+        skyCache = (base, process, t)
         return t
     }
 
     /// Maske des Hauptmotivs (aus demselben Bild wie die Himmelsmaske; wird zwischengespeichert). Immer aus derselben
     /// Größe gerechnet, damit Vorschau und Export dasselbe Motiv finden.
-    func subjectTexture() -> MTLTexture? {
+    /// Ab Rechenart 3 kommen weitere Tiere dazu (`moreAnimals`), davor wie früher nur das Hauptmotiv.
+    func subjectTexture(moreAnimals: Bool) -> MTLTexture? {
         if let subjectMaskOverride { return subjectMaskOverride }
         guard let base = skyBase else { return nil }
-        if let c = subjectCache, c.base === base { return c.tex }
-        let t = ((try? ctx.subjectMask(base, maxSide: 2048)) ?? nil).map { ctx.refineMask($0, guide: base) }
+        if let c = subjectCache, c.base === base, subjectCacheAnimals ?? moreAnimals == moreAnimals { return c.tex }
+        let t = ((try? ctx.subjectMask(base, maxSide: 2048, moreAnimals: moreAnimals)) ?? nil)
+            .map { ctx.refineMask($0, guide: base) }
         subjectCache = (base, t)
+        subjectCacheAnimals = moreAnimals
         return t
     }
 
@@ -381,27 +403,41 @@ public final class LightEngine: @unchecked Sendable {
     }
 
     /// Lokale Entwicklung: dieselbe Entwicklung wie in Station 2, angewendet auf das Composite.
-    private func developLocal(_ cb: MTLCommandBuffer, _ acc: MTLTexture, _ l: LocalSettings) -> MTLTexture {
+    private func developLocal(_ cb: MTLCommandBuffer, _ acc: MTLTexture, _ a: Adjustment) -> MTLTexture {
+        let l = a.local, legacy = a.process < 2
+        // Rechenart 2: Die Ebene rechnet auf den linearen Werten samt Reserve; die Schulter kommt danach wieder.
+        let reserve = !legacy && a.reserve && !l.isDenoiseOnly
+        var acc = acc
+        if reserve {
+            let t = ctx.makeTexture(acc.width, acc.height)
+            ctx.encodeCopy(cb, acc, to: t)
+            ctx.dispatch(cb, "shoulderExpand", [t]) { $0.set(ShoulderGPU(), 0) }
+            acc = t
+        }
         let src: MTLTexture
         if l.noise > 0 || l.colorNoise > 0 {
             // Zuerst: Schärfen und Aufhellen sollen kein Rauschen verstärken.
-            src = denoise(cb, acc, luma: l.noise, color: l.colorNoise, scale: 1 / fullScale)
+            // Ab Rechenart 3 wirkt schon 25 sichtbar, und 100 lässt Zeichnung stehen (früher: kaum bzw. alles glatt).
+            let luma = a.process >= 3 ? 63 * pow(l.noise / 100, 0.37) : l.noise
+            src = denoise(cb, acc, luma: luma, color: l.colorNoise, scale: 1 / fullScale)
             if l.isDenoiseOnly { return src }
         } else {
             src = ctx.makeTexture(acc.width, acc.height)
-            let b = cb.makeBlitCommandEncoder()!
-            b.copy(from: acc, to: src)
-            b.endEncoding()
+            ctx.encodeCopy(cb, acc, to: src)
         }
-        let img = developer.prepare(src, scale: Float(1 / fullScale), cb)
+        // Weißabgleich: bei Rechenart 2 wie im Hintergrund vor der Entwicklung.
+        let temp = SIMD2<Float>(Float(l.temperature / 100), Float(l.tint / 100))
+        let hasTemp = l.temperature != 0 || l.tint != 0
+        if hasTemp && !legacy { ctx.dispatch(cb, "tempTint", [src]) { $0.set(temp, 0) } }
+        let img = developer.prepare(src, scale: Float(1 / fullScale), reserve: reserve, process: a.process,
+                                    veil: l.dehaze != 0, cb)
         var s = DevelopSettings()
+        s.process = a.process
         s.exposure = l.exposure; s.contrast = l.contrast; s.highlights = l.highlights; s.shadows = l.shadows
         s.whites = l.whites; s.blacks = l.blacks; s.clarity = l.clarity; s.dehaze = l.dehaze
         s.vibrance = l.vibrance; s.saturation = l.saturation; s.hsl = l.hsl; s.sharpen = l.sharpen
         let out = developer.develop(img, s, FrameAdjust(), cb)
-        if l.temperature != 0 || l.tint != 0 {
-            ctx.dispatch(cb, "tempTint", [out]) { $0.set(SIMD2<Float>(Float(l.temperature / 100), Float(l.tint / 100)), 0) }
-        }
+        if hasTemp && legacy { ctx.dispatch(cb, "tempTint", [out]) { $0.set(temp, 0) } }
         return out
     }
 
@@ -411,11 +447,9 @@ public final class LightEngine: @unchecked Sendable {
         let out: MTLTexture
         if a.local.isZero {
             out = ctx.makeTexture(acc.width, acc.height)
-            let b = cb.makeBlitCommandEncoder()!
-            b.copy(from: acc, to: out)
-            b.endEncoding()
+            ctx.encodeCopy(cb, acc, to: out)
         } else {
-            out = developLocal(cb, acc, a.local)
+            out = developLocal(cb, acc, a)
         }
         let useCB = !a.colorBalance.isZero, useLUT = !(a.curves.isIdentity && a.levels.isIdentity)
         if useCB || useLUT {
@@ -432,7 +466,7 @@ public final class LightEngine: @unchecked Sendable {
     private func lutTexture(_ a: Adjustment) -> MTLTexture {
         var h = Hasher()
         h.combine(a.curves.points)
-        h.combine(try? JSONEncoder().encode(a.levels))
+        h.combine(settings: a.levels)
         let key = h.finalize()
         if let c = luts[a.id], c.key == key { return c.tex }
         let n = 1024
@@ -552,14 +586,6 @@ public final class LightEngine: @unchecked Sendable {
         e.skyMaskOverride = skyMaskOverride
         e.subjectMaskOverride = subjectMaskOverride
         return e
-    }
-
-    /// Verwirft Texturen von Bausteinen, die es nicht mehr gibt.
-    public func prune(_ adjs: [Adjustment]) {
-        lock.lock(); defer { lock.unlock() }
-        let ids = Set(adjs.map(\.id))
-        paintMasks = paintMasks.filter { ids.contains($0.key) }
-        paints = paints.filter { ids.contains($0.key) }
     }
 
     // MARK: Speichern

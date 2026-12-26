@@ -44,7 +44,6 @@ public enum ErrorReporter {
             default: break
             }
         }
-        if let lp = error as? LPError { return lp.description }
         return error.localizedDescription
     }
 }

@@ -181,6 +181,8 @@ extension Layer {
         fixMatrix(&matrix)
         nudge.fix([0, 0], -1e5, 1e5)
         curves?.sanitize()
+        curveRange?.fix(BlendIf.open, 0, 255)
+        blendIf?.sanitize()
         if var a = maskAdjust {
             a.black.clamp(0, 255); a.white.clamp(0, 255); a.density.clamp(0, 100); a.choke.clamp(-500, 500); a.feather.clamp(0, 2_000)
             maskAdjust = a
@@ -191,6 +193,8 @@ extension Layer {
                 && w.dx.allSatisfy { abs($0) < 100 } && w.dy.allSatisfy { abs($0) < 100 }
             if !ok { localWarp = nil }
         }
+        // `isValid` prüft Größe (ohne Überlauf), Länge und Werte.
+        if let w = meshWarp, !w.isValid { meshWarp = nil }
         if var s = stack {
             for i in s.members.indices { fixMatrix(&s.members[i].matrix) }
             stack = s
@@ -230,6 +234,7 @@ extension Project {
         for i in frames.indices {
             frames[i].info.sanitize()
             frames[i].adjust.exposure.clamp(-20, 20); frames[i].adjust.highlights.clamp(-200, 200); frames[i].adjust.shadows.clamp(-200, 200)
+            frames[i].adjust.whites.clamp(-200, 200); frames[i].adjust.blacks.clamp(-200, 200)
         }
         let known = Set(frames.map(\.id))
         layers.removeAll { !known.contains($0.frameID) }

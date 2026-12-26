@@ -125,7 +125,7 @@ struct SessionManagerView: View {
 
     // MARK: Fremde Sessions
 
-    private var c1Filtered: [ForeignSession.Found] {
+    private var c1Filtered: [CaptureOne.Found] {
         let q = search.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return c1.found }
         return c1.found.filter { $0.root.path.localizedCaseInsensitiveContains(q) }
@@ -303,7 +303,7 @@ final class ForeignSessions {
     static let shared = ForeignSessions()
 
     var roots: [URL] = (UserDefaults.standard.stringArray(forKey: "foreignSessionRoots") ?? []).map { URL(fileURLWithPath: $0) }
-    var found: [ForeignSession.Found] = []
+    var found: [CaptureOne.Found] = []
     var isScanning = false
     private var generation = 0
 
@@ -314,7 +314,7 @@ final class ForeignSessions {
         Task.detached(priority: .userInitiated) {
             // Nicht verbundene Platten überspringen, damit die Liste der übrigen trotzdem erscheint.
             let all = roots.filter { FileManager.default.fileExists(atPath: $0.path) }
-                .flatMap { ForeignSession.findSessions(under: $0) }
+                .flatMap { CaptureOne.findSessions(under: $0) }
             var seen = Set<String>()
             let unique = all.filter { seen.insert($0.root.path).inserted }
             await MainActor.run {
@@ -350,7 +350,7 @@ final class ForeignSessions {
 
 /// Eine gefundene Fremd-Session: Name, Ort, Bilder laut Datenbank, ob schon übernommen oder offen.
 private struct ForeignSessionRow: View {
-    let found: ForeignSession.Found
+    let found: CaptureOne.Found
     let isOpen: Bool
     @State private var images: Int?
 
@@ -376,7 +376,7 @@ private struct ForeignSessionRow: View {
         .padding(.vertical, 4)
         .task(id: found.database) {
             let db = found.database
-            images = await Task.detached(priority: .utility) { ForeignSession.imageCount(db: db) }.value
+            images = await Task.detached(priority: .utility) { CaptureOne.imageCount(db: db) }.value
         }
     }
 

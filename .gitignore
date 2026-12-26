@@ -1,9 +1,11 @@
 .DS_Store
+Video/
+Videos/
+Beispielfotos/
 .build/
 .swiftpm/
 build/
-Beispielfotos/
+scratch/
 .vscode/
-xcuserdata/
 launcher.json
 __pycache__/

@@ -7,7 +7,8 @@
 #   scripts/check.sh --app    zusätzlich vorher scripts/make-app.sh (baut und signiert das App-Bündel neu)
 #
 # Umgebung:
-#   LP_SWIFT_FLAGS   zusätzliche Flags für swift build/test
+#   LP_SWIFT_FLAGS   zusätzliche Flags für swift build/test, z. B. "--skip-update" ohne Netz
+#   LP_TEST_WORKERS  gleichzeitige Testprozesse (Vorgabe 6)
 #   LP_CHECK_IMAGES  Ordner mit einem Beispielfoto (jpg/png) für die lp-cli-Probe; Vorgabe: Beispielfotos/, sonst docs/screenshots/
 #
 # Hinweis: Die Tests und lp-cli-Proben schreiben nur in den temporären Ordner, nie in Einstellungen der App.
@@ -57,8 +58,7 @@ step() {
 
 build_debug()   { swift build ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}; }
 build_release() { swift build ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} -c release --product LandscapePost; }
-run_tests()     { swift test ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}; }
-test_package()  { swift test --package-path Packages/Photo_sort ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}; }
+run_tests()     { swift test --parallel --num-workers "${LP_TEST_WORKERS:-6}" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}; }
 
 # ---------------------------------------------------------------- Statische Suche
 
@@ -105,7 +105,7 @@ code_rules() {
 }
 
 # Jeder sichtbare Text muss übersetzt sein (Localization/, scripts/check-localization.py).
-localization() { scripts/check-localization.py; }
+localization() { /usr/bin/python3 scripts/check-localization.py; }
 
 # ---------------------------------------------------------------- App-Bündel
 
@@ -117,6 +117,8 @@ app_bundle() {
   echo "$info" | grep -E 'flags|Identifier'
   # Hardened Runtime: flags=0x10002(adhoc,runtime)
   echo "$info" | grep -qE 'flags=.*\(.*runtime.*\)' || { echo "Hardened Runtime fehlt"; return 1; }
+  [[ -f "$APP/Contents/Resources/Modelle/DepthAnythingV2SmallF16.mlmodelc/coremldata.bin" ]] \
+    || { echo "FEHL: Tiefenmodell fehlt im Bündel (Contents/Resources/Modelle) – neu bauen mit scripts/make-app.sh"; return 1; }
 }
 
 # ---------------------------------------------------------------- lp-cli-Proben
@@ -124,6 +126,7 @@ app_bundle() {
 cli() { echo ".build/debug/lp-cli"; }
 
 cli_workspace() { "$(cli)" workspace-test; }
+cli_editor() { "$(cli)" editor-test; }
 cli_crop()      { "$(cli)" crop-test "$WORK/crop"; }
 
 find_sample() {
@@ -131,7 +134,7 @@ find_sample() {
   root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
   # Im Worktree liegt Beispielfotos/ (ignoriert) nur im Hauptprojekt.
   local common; common=$(git rev-parse --git-common-dir 2>/dev/null || true)
-  for d in "${LP_CHECK_IMAGES:-}" "$root/Beispielfotos" "$root/docs/screenshots" "${common:+$(dirname "$common")/Beispielfotos}"; do
+  for d in "${LP_CHECK_IMAGES:-}" "$root/Beispielfotos" "${common:+$(dirname "$common")/Beispielfotos}" "$root/docs/screenshots"; do
     [[ -n $d && -d $d ]] || continue
     c=$(find "$d" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) -print -quit)
     if [[ -n $c ]]; then echo "$c"; return 0; fi
@@ -159,14 +162,14 @@ echo
 step "Build Debug (alle Ziele)" build_debug
 step "Build Release (LandscapePost)" build_release
 step "Tests (swift test)" run_tests
-step "Tests Paket Photo_sort" test_package
 step "Code-Regeln (try!, print, http, Umgebung)" code_rules
 step "Übersetzungen vollständig" localization
-step "App: Signatur und Hardened Runtime" app_bundle
+step "App: Signatur, Runtime, Tiefenmodell" app_bundle
 if [[ ${RESULTS[*]} == *FEHL* && ! -x .build/debug/lp-cli ]]; then
   echo "lp-cli nicht gebaut – lp-cli-Proben entfallen."
 else
   step "lp-cli workspace-test" cli_workspace
+  step "lp-cli editor-test" cli_editor
   step "lp-cli crop-test" cli_crop
   step "lp-cli preview (Beispielfoto)" cli_preview
 fi

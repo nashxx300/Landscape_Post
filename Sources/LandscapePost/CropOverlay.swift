@@ -173,167 +173,207 @@ final class CropInteraction {
 
     /// Liefert die Verschiebung der Ansicht (Punkte), damit der Rahmen beim Drehen stehen bleibt.
     func move(_ p: CGPoint, view: CGPoint, frameCenterInView: (CGPoint) -> CGPoint, flags: NSEvent.ModifierFlags) -> CGPoint {
-        guard var d = drag, let e = editor else { return .zero }
+        guard let d = drag, let e = editor else { return .zero }
         let dx = p.x - d.start.x, dy = p.y - d.start.y
-        let f0 = d.frame
-        let minSide = 0.03 * min(size.width, size.height)
         switch d.hit {
-        case .inside:
-            // Von der zuletzt gezeigten Lage aus zum Ziel – nie vom Start aus, sonst springt der Rahmen am Rand
-            // zwischen zwei Lösungen hin und her.
-            let cur = frame(live ?? d.rect)
-            let ex = f0.minX + dx - cur.minX, ey = f0.minY + dy - cur.minY
-            func at(_ tx: Double, _ ty: Double) -> CropRect {
-                var f = cur
-                f.minX += ex * tx; f.maxX += ex * tx; f.minY += ey * ty; f.maxY += ey * ty
-                return rect(f, angle: d.rect.angle)
-            }
-            if e.isValid(at(1, 1)) || !e.isValid(at(0, 0)) { live = at(1, 1) }
-            else {
-                // Am Rand entlanggleiten: jede Richtung für sich so weit wie möglich.
-                let tx = e.isValid(at(1, 0)) ? 1 : bisect { e.isValid(at($0, 0)) }
-                let ty = e.isValid(at(tx, 1)) ? 1 : bisect { e.isValid(at(tx, $0)) }
-                live = at(tx, ty)
-            }
-        case .corner, .edge:
-            let (l, r, t, b): (Bool, Bool, Bool, Bool) = {
-                switch d.hit {
-                case .corner(let r, let b): return (!r, r, !b, b)
-                case .edge(let pos): return (pos == .left, pos == .right, pos == .top, pos == .bottom)
-                default: return (false, false, false, false)
-                }
-            }()
-            let sym = flags.contains(.option)
-            if e.ratio == nil, flags.contains(.shift), d.ratio == nil {
-                d.ratio = f0.width / f0.height; drag = d
-            }
-            let ratio = d.hit == .inside ? nil : (e.ratio ?? (flags.contains(.shift) ? d.ratio : nil))
-            if let r0 = ratio {
-                // Festes Seitenverhältnis:
-                // Zieht man Ecken oder Kanten über die Diagonale (Breite < Höhe bzw. Breite ≥ Höhe),
-                // kippt der Rahmen nahtlos zwischen Querformat (max(r, 1/r)) und Hochformat (min(r, 1/r)).
-                let rLand = max(r0, 1 / r0), rPort = min(r0, 1 / r0)
-                let rawW: Double
-                let rawH: Double
-                switch d.hit {
-                case .corner(let cr, let cb):
-                    rawW = max(minSide, (cr ? (p.x - (sym ? f0.mid.x : f0.minX)) : ((sym ? f0.mid.x : f0.maxX) - p.x)) * (sym ? 2 : 1))
-                    rawH = max(minSide, (cb ? (p.y - (sym ? f0.mid.y : f0.minY)) : ((sym ? f0.mid.y : f0.maxY) - p.y)) * (sym ? 2 : 1))
-                case .edge(let pos):
-                    if pos == .left || pos == .right {
-                        let cr = (pos == .right)
-                        rawW = max(minSide, (cr ? (p.x - (sym ? f0.mid.x : f0.minX)) : ((sym ? f0.mid.x : f0.maxX) - p.x)) * (sym ? 2 : 1))
-                        rawH = f0.height
-                    } else {
-                        let cb = (pos == .bottom)
-                        rawW = f0.width
-                        rawH = max(minSide, (cb ? (p.y - (sym ? f0.mid.y : f0.minY)) : ((sym ? f0.mid.y : f0.maxY) - p.y)) * (sym ? 2 : 1))
-                    }
-                default:
-                    rawW = f0.width; rawH = f0.height
-                }
-                let k = rawW >= rawH ? rLand : rPort
-                let flipped = (rawW < rawH) != (f0.width < f0.height)
-                var targetW: Double
-                var targetH: Double
-                switch d.hit {
-                case .corner:
-                    if flipped {
-                        targetW = min(rawW, rawH * k)
-                        targetH = targetW / k
-                    } else if abs(dx) / max(f0.width, 1) >= abs(dy) / max(f0.height, 1) {
-                        targetW = rawW
-                        targetH = targetW / k
-                    } else {
-                        targetH = rawH
-                        targetW = targetH * k
-                    }
-                case .edge(let pos):
-                    if pos == .left || pos == .right {
-                        targetW = (flipped && k < 1) ? min(rawW, rawH * k) : rawW
-                        targetH = targetW / k
-                    } else {
-                        targetH = (flipped && k > 1) ? min(rawH, rawW / k) : rawH
-                        targetW = targetH * k
-                    }
-                default:
-                    targetW = f0.width; targetH = f0.height
-                }
-                if targetW < minSide { targetW = minSide; targetH = targetW / k }
-                if targetH < minSide { targetH = minSide; targetW = targetH * k }
-                let minW = max(minSide, minSide * k)
-                func box(_ s: Double) -> CropRect {
-                    let w = minW + (targetW - minW) * s
-                    let h = w / k
-                    var f = f0
-                    if sym {
-                        let c = f0.mid
-                        f = Frame(minX: c.x - w / 2, minY: c.y - h / 2, maxX: c.x + w / 2, maxY: c.y + h / 2)
-                    } else {
-                        switch d.hit {
-                        case .corner(let cr, let cb):
-                            if cr { f.maxX = f0.minX + w } else { f.minX = f0.maxX - w }
-                            if cb { f.maxY = f0.minY + h } else { f.minY = f0.maxY - h }
-                        case .edge(let pos):
-                            if pos == .right { f.maxX = f0.minX + w; f.minY = f0.mid.y - h / 2; f.maxY = f0.mid.y + h / 2 }
-                            else if pos == .left { f.minX = f0.maxX - w; f.minY = f0.mid.y - h / 2; f.maxY = f0.mid.y + h / 2 }
-                            else if pos == .bottom { f.maxY = f0.minY + h; f.minX = f0.mid.x - w / 2; f.maxX = f0.mid.x + w / 2 }
-                            else if pos == .top { f.minY = f0.maxY - h; f.minX = f0.mid.x - w / 2; f.maxX = f0.mid.x + w / 2 }
-                        default: break
-                        }
-                    }
-                    // Wenn die Querachse über den Bildrand ragt, sanft in das Bild schieben.
-                    if f.minX < 0 { f.maxX -= f.minX; f.minX = 0 }
-                    if f.maxX > size.width { f.minX -= (f.maxX - size.width); f.maxX = size.width }
-                    if f.minY < 0 { f.maxY -= f.minY; f.minY = 0 }
-                    if f.maxY > size.height { f.minY -= (f.maxY - size.height); f.maxY = size.height }
-                    return rect(f, angle: d.rect.angle)
-                }
-                live = e.isValid(box(1)) ? box(1) : box(bisect { e.isValid(box($0)) })
-            } else {
-                func at(_ s: Double) -> CropRect {
-                    var f = f0
-                    let ddx = dx * s, ddy = dy * s
-                    if l { f.minX = min(f0.minX + ddx, f0.maxX - minSide); if sym { f.maxX = max(f0.maxX - ddx, f0.minX + minSide) } }
-                    if r { f.maxX = max(f0.maxX + ddx, f0.minX + minSide); if sym { f.minX = min(f0.minX - ddx, f0.maxX - minSide) } }
-                    if t { f.minY = min(f0.minY + ddy, f0.maxY - minSide); if sym { f.maxY = max(f0.maxY - ddy, f0.minY + minSide) } }
-                    if b { f.maxY = max(f0.maxY + ddy, f0.minY + minSide); if sym { f.minY = min(f0.minY - ddy, f0.maxY - minSide) } }
-                    return rect(f, angle: d.rect.angle)
-                }
-                live = e.isValid(at(1)) ? at(1) : at(bisect { e.isValid(at($0)) })
-            }
-        case .outside:
-            let before = frameCenterInView(frame(live ?? d.rect).mid)
-            if d.pivot == nil { d.pivot = frameCenterInView(f0.mid); drag = d }
-            let m = d.pivot!
-            // Ansicht: y nach oben, also ist im Uhrzeigersinn ein kleinerer Winkel.
-            let a0 = atan2(d.startView.y - m.y, d.startView.x - m.x), a1 = atan2(view.y - m.y, view.x - m.x)
-            var delta = (a0 - a1) * 180 / .pi
-            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-            if flags.contains(.shift) { delta = (delta * 10).rounded() / 10 }
-            var c = d.rect
-            let a = min(max(d.rect.rotation + delta, -45), 45)
-            c.angle = abs(a) < 0.005 ? nil : a
-            live = e.isValid(c) ? c : e.fit(c)
-            let after = frameCenterInView(frame(live!).mid)
-            return CGPoint(x: before.x - after.x, y: before.y - after.y)
-        case .create:
-            func at(_ s: Double) -> CropRect {
-                var w = dx * s, h = dy * s
-                if let r0 = d.ratio {
-                    // Seitenverhältnis: Zugrichtung bestimmt Querformat (|dx| ≥ |dy|) oder Hochformat (|dx| < |dy|).
-                    let k = abs(dx) >= abs(dy) ? max(r0, 1 / r0) : min(r0, 1 / r0)
-                    if abs(w) / k > abs(h) { h = (h < 0 ? -1 : 1) * abs(w) / k } else { w = (w < 0 ? -1 : 1) * abs(h) * k }
-                }
-                let f = Frame(minX: min(d.start.x, d.start.x + w), minY: min(d.start.y, d.start.y + h),
-                              maxX: max(d.start.x, d.start.x + w), maxY: max(d.start.y, d.start.y + h))
-                return rect(f, angle: d.rect.angle)
-            }
-            guard abs(dx) > minSide / 4 || abs(dy) > minSide / 4 else { return .zero }
-            let full = at(1)
-            live = e.isValid(full) ? full : at(bisect { e.isValid(at($0)) })
+        case .inside: shiftFrame(d, dx: dx, dy: dy, e)
+        case .corner, .edge: resizeFrame(d, to: p, dx: dx, dy: dy, flags: flags, e)
+        case .outside: return turnFrame(d, view: view, frameCenterInView: frameCenterInView, flags: flags, e)
+        case .create: createFrame(d, dx: dx, dy: dy, e)
         }
         return .zero
+    }
+
+    /// Kleinste Seitenlänge beim Ziehen (Anzeige-Pixel).
+    private var minSide: Double { 0.03 * min(size.width, size.height) }
+
+    /// Innen ziehen: Rahmen verschieben.
+    private func shiftFrame(_ d: Drag, dx: Double, dy: Double, _ e: CropEditor) {
+        // Von der zuletzt gezeigten Lage aus zum Ziel – nie vom Start aus, sonst springt der Rahmen am Rand
+        // zwischen zwei Lösungen hin und her.
+        let cur = frame(live ?? d.rect)
+        live = (live ?? d.rect).moved(dx: d.frame.minX + dx - cur.minX, dy: d.frame.minY + dy - cur.minY,
+                                      width: size.width, height: size.height, isValid: e.isValid)
+    }
+
+    /// Ecke oder Kante ziehen: Größe ändern, mit oder ohne festes Verhältnis.
+    private func resizeFrame(_ d: Drag, to p: CGPoint, dx: Double, dy: Double, flags: NSEvent.ModifierFlags, _ e: CropEditor) {
+        var d = d
+        let sym = flags.contains(.option)
+        if e.ratio == nil, flags.contains(.shift), d.ratio == nil {
+            d.ratio = d.frame.width / d.frame.height; drag = d
+        }
+        if let ratio = e.ratio ?? (flags.contains(.shift) ? d.ratio : nil) {
+            resizeKeepingRatio(ratio, d, to: p, dx: dx, dy: dy, sym: sym, e)
+        } else {
+            resizeFreely(d, dx: dx, dy: dy, sym: sym, e)
+        }
+    }
+
+    /// Festes Seitenverhältnis:
+    /// Zieht man Ecken oder Kanten über die Diagonale (Breite < Höhe bzw. Breite ≥ Höhe),
+    /// kippt der Rahmen nahtlos zwischen Querformat (max(r, 1/r)) und Hochformat (min(r, 1/r)).
+    private func resizeKeepingRatio(_ r0: Double, _ d: Drag, to p: CGPoint, dx: Double, dy: Double, sym: Bool, _ e: CropEditor) {
+        let f0 = d.frame
+        let rLand = max(r0, 1 / r0), rPort = min(r0, 1 / r0)
+        let raw = pulledSize(d, to: p, sym: sym)
+        let k = raw.w >= raw.h ? rLand : rPort
+        let flipped = (raw.w < raw.h) != (f0.width < f0.height)
+        let target = ratioSize(d, raw: raw, k: k, flipped: flipped, dx: dx, dy: dy)
+        let minW = max(minSide, minSide * k)
+        func box(_ s: Double) -> CropRect {
+            let w = minW + (target.w - minW) * s
+            let h = w / k
+            let f = anchoredFrame(d, width: w, height: h, sym: sym)
+            return rect(pushedInside(f), angle: d.rect.angle)
+        }
+        live = e.isValid(box(1)) ? box(1) : box(bisect { e.isValid(box($0)) })
+    }
+
+    /// Breite und Höhe, die die Maus gerade aufspannt (ohne Verhältnis).
+    private func pulledSize(_ d: Drag, to p: CGPoint, sym: Bool) -> (w: Double, h: Double) {
+        let f0 = d.frame
+        func width(right cr: Bool) -> Double {
+            max(minSide, (cr ? (p.x - (sym ? f0.mid.x : f0.minX)) : ((sym ? f0.mid.x : f0.maxX) - p.x)) * (sym ? 2 : 1))
+        }
+        func height(bottom cb: Bool) -> Double {
+            max(minSide, (cb ? (p.y - (sym ? f0.mid.y : f0.minY)) : ((sym ? f0.mid.y : f0.maxY) - p.y)) * (sym ? 2 : 1))
+        }
+        switch d.hit {
+        case .corner(let cr, let cb):
+            return (width(right: cr), height(bottom: cb))
+        case .edge(let pos):
+            if pos == .left || pos == .right { return (width(right: pos == .right), f0.height) }
+            return (f0.width, height(bottom: pos == .bottom))
+        default:
+            return (f0.width, f0.height)
+        }
+    }
+
+    /// Zielgröße im Verhältnis `k`: welche Seite führt, hängt vom Griff und von der Zugrichtung ab.
+    private func ratioSize(_ d: Drag, raw: (w: Double, h: Double), k: Double, flipped: Bool,
+                           dx: Double, dy: Double) -> (w: Double, h: Double) {
+        let f0 = d.frame
+        var targetW: Double
+        var targetH: Double
+        switch d.hit {
+        case .corner:
+            if flipped {
+                targetW = min(raw.w, raw.h * k)
+                targetH = targetW / k
+            } else if abs(dx) / max(f0.width, 1) >= abs(dy) / max(f0.height, 1) {
+                targetW = raw.w
+                targetH = targetW / k
+            } else {
+                targetH = raw.h
+                targetW = targetH * k
+            }
+        case .edge(let pos):
+            if pos == .left || pos == .right {
+                targetW = (flipped && k < 1) ? min(raw.w, raw.h * k) : raw.w
+                targetH = targetW / k
+            } else {
+                targetH = (flipped && k > 1) ? min(raw.h, raw.w / k) : raw.h
+                targetW = targetH * k
+            }
+        default:
+            targetW = f0.width; targetH = f0.height
+        }
+        if targetW < minSide { targetW = minSide; targetH = targetW / k }
+        if targetH < minSide { targetH = minSide; targetW = targetH * k }
+        return (targetW, targetH)
+    }
+
+    /// Rahmen dieser Größe, an der Gegenseite des Griffs (mit ⌥ an der Mitte) festgehalten.
+    private func anchoredFrame(_ d: Drag, width w: Double, height h: Double, sym: Bool) -> Frame {
+        let f0 = d.frame
+        var f = f0
+        if sym {
+            let c = f0.mid
+            f = Frame(minX: c.x - w / 2, minY: c.y - h / 2, maxX: c.x + w / 2, maxY: c.y + h / 2)
+        } else {
+            switch d.hit {
+            case .corner(let cr, let cb):
+                if cr { f.maxX = f0.minX + w } else { f.minX = f0.maxX - w }
+                if cb { f.maxY = f0.minY + h } else { f.minY = f0.maxY - h }
+            case .edge(let pos):
+                if pos == .right { f.maxX = f0.minX + w; f.minY = f0.mid.y - h / 2; f.maxY = f0.mid.y + h / 2 }
+                else if pos == .left { f.minX = f0.maxX - w; f.minY = f0.mid.y - h / 2; f.maxY = f0.mid.y + h / 2 }
+                else if pos == .bottom { f.maxY = f0.minY + h; f.minX = f0.mid.x - w / 2; f.maxX = f0.mid.x + w / 2 }
+                else if pos == .top { f.minY = f0.maxY - h; f.minX = f0.mid.x - w / 2; f.maxX = f0.mid.x + w / 2 }
+            default: break
+            }
+        }
+        return f
+    }
+
+    /// Wenn die Querachse über den Bildrand ragt, sanft in das Bild schieben.
+    private func pushedInside(_ frame: Frame) -> Frame {
+        var f = frame
+        if f.minX < 0 { f.maxX -= f.minX; f.minX = 0 }
+        if f.maxX > size.width { f.minX -= (f.maxX - size.width); f.maxX = size.width }
+        if f.minY < 0 { f.maxY -= f.minY; f.minY = 0 }
+        if f.maxY > size.height { f.minY -= (f.maxY - size.height); f.maxY = size.height }
+        return f
+    }
+
+    private func resizeFreely(_ d: Drag, dx: Double, dy: Double, sym: Bool, _ e: CropEditor) {
+        let (l, r, t, b): (Bool, Bool, Bool, Bool) = {
+            switch d.hit {
+            case .corner(let r, let b): return (!r, r, !b, b)
+            case .edge(let pos): return (pos == .left, pos == .right, pos == .top, pos == .bottom)
+            default: return (false, false, false, false)
+            }
+        }()
+        let f0 = d.frame, minSide = self.minSide
+        func at(_ s: Double) -> CropRect {
+            var f = f0
+            let ddx = dx * s, ddy = dy * s
+            if l { f.minX = min(f0.minX + ddx, f0.maxX - minSide); if sym { f.maxX = max(f0.maxX - ddx, f0.minX + minSide) } }
+            if r { f.maxX = max(f0.maxX + ddx, f0.minX + minSide); if sym { f.minX = min(f0.minX - ddx, f0.maxX - minSide) } }
+            if t { f.minY = min(f0.minY + ddy, f0.maxY - minSide); if sym { f.maxY = max(f0.maxY - ddy, f0.minY + minSide) } }
+            if b { f.maxY = max(f0.maxY + ddy, f0.minY + minSide); if sym { f.minY = min(f0.minY - ddy, f0.maxY - minSide) } }
+            return rect(f, angle: d.rect.angle)
+        }
+        live = e.isValid(at(1)) ? at(1) : at(bisect { e.isValid(at($0)) })
+    }
+
+    /// Außen ziehen: drehen um die Mitte des Rahmens.
+    private func turnFrame(_ d: Drag, view: CGPoint, frameCenterInView: (CGPoint) -> CGPoint,
+                        flags: NSEvent.ModifierFlags, _ e: CropEditor) -> CGPoint {
+        var d = d
+        let before = frameCenterInView(frame(live ?? d.rect).mid)
+        if d.pivot == nil { d.pivot = frameCenterInView(d.frame.mid); drag = d }
+        let m = d.pivot!
+        // Ansicht: y nach oben, also ist im Uhrzeigersinn ein kleinerer Winkel.
+        let a0 = atan2(d.startView.y - m.y, d.startView.x - m.x), a1 = atan2(view.y - m.y, view.x - m.x)
+        var delta = (a0 - a1) * 180 / .pi
+        if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+        if flags.contains(.shift) { delta = (delta * 10).rounded() / 10 }
+        var c = d.rect
+        let a = min(max(d.rect.rotation + delta, -45), 45)
+        c.angle = abs(a) < 0.005 ? nil : a
+        live = e.isValid(c) ? c : e.fit(c)
+        let after = frameCenterInView(frame(live!).mid)
+        return CGPoint(x: before.x - after.x, y: before.y - after.y)
+    }
+
+    /// Neuen Zuschnitt aufziehen.
+    private func createFrame(_ d: Drag, dx: Double, dy: Double, _ e: CropEditor) {
+        func at(_ s: Double) -> CropRect {
+            var w = dx * s, h = dy * s
+            if let r0 = d.ratio {
+                // Seitenverhältnis: Zugrichtung bestimmt Querformat (|dx| ≥ |dy|) oder Hochformat (|dx| < |dy|).
+                let k = abs(dx) >= abs(dy) ? max(r0, 1 / r0) : min(r0, 1 / r0)
+                if abs(w) / k > abs(h) { h = (h < 0 ? -1 : 1) * abs(w) / k } else { w = (w < 0 ? -1 : 1) * abs(h) * k }
+            }
+            let f = Frame(minX: min(d.start.x, d.start.x + w), minY: min(d.start.y, d.start.y + h),
+                          maxX: max(d.start.x, d.start.x + w), maxY: max(d.start.y, d.start.y + h))
+            return rect(f, angle: d.rect.angle)
+        }
+        guard abs(dx) > minSide / 4 || abs(dy) > minSide / 4 else { return }
+        let full = at(1)
+        live = e.isValid(full) ? full : at(bisect { e.isValid(at($0)) })
     }
 
     /// Ende des Ziehens: Ergebnis ins Projekt.

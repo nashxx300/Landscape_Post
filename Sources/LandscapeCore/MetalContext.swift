@@ -2,7 +2,8 @@ import CoreImage
 import Metal
 import os
 
-public enum LPError: Error, CustomStringConvertible {
+/// `LocalizedError`, damit auch `localizedDescription` die Erklärung liefert und nicht den allgemeinen Systemtext.
+public enum LPError: LocalizedError, CustomStringConvertible {
     case noMetal
     case cannotLoad(URL)
     /// macOS kennt das RAW-Format dieser Kamera nicht.
@@ -26,10 +27,13 @@ public enum LPError: Error, CustomStringConvertible {
         case .message(let m): m
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// Gemeinsames Metal-Gerät, Queue, Core-Image-Kontext und die zur Laufzeit kompilierten Kernels.
 public final class MetalContext: @unchecked Sendable {
+
     static let metalLog = Logger(subsystem: "LandscapePost", category: "Metal")
 
     public static let shared: MetalContext = {
@@ -55,7 +59,7 @@ public final class MetalContext: @unchecked Sendable {
         }
         self.device = device
         self.queue = queue
-        self.library = try device.makeLibrary(source: Shaders.source + DevelopShaders.source + CompositeShaders.source + LightShaders.source + RepairShaders.source + ContentFillShaders.source + SeascapeShaders.source + RefineShaders.source + LayerCacheShaders.source + SkyShaders.source + StarShaders.source + HDRShaders.source + PanoShaders.source + NightShaders.source + AstroShaders.source + DepthShaders.source + SegmentShaders.source + AlignShaders.source + MontageShaders.source + DenoiseShaders.source, options: nil)
+        self.library = try device.makeLibrary(source: Shaders.source + DevelopShaders.source + DevelopShaders2Color.source + DevelopShaders2.source + CompositeShaders.source + LightShaders.source + RepairShaders.source + ContentFillShaders.source + SeascapeShaders.source + RefineShaders.source + LayerCacheShaders.source + SkyShaders.source + SkyShaders2.source + StarShaders.source + HDRShaders.source + PanoShaders.source + NightShaders.source + AstroShaders.source + DepthShaders.source + SegmentShaders.source + AlignShaders.source + MontageShaders.source + DenoiseShaders.source, options: nil)
         self.ciContext = CIContext(mtlCommandQueue: queue, options: [
             .workingColorSpace: Self.linearSpace,
             .workingFormat: CIFormat.RGBAh,
@@ -100,6 +104,19 @@ public final class MetalContext: @unchecked Sendable {
         enc.dispatchThreads(MTLSize(width: g.width, height: g.height, depth: 1),
                             threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
         enc.endEncoding()
+    }
+
+    /// Gauß-Unschärfe in zwei Durchgängen: waagrecht nach `tmp`, senkrecht nach `out` (ohne Angabe zurück nach `src`).
+    func blur(_ cb: MTLCommandBuffer, _ src: MTLTexture, tmp: MTLTexture, out: MTLTexture? = nil, radius: Int32, sigma: Float) {
+        dispatch(cb, "blur1", [src, tmp]) { e in e.set(SIMD2<Int32>(1, 0), 0); e.set(radius, 1); e.set(sigma, 2) }
+        dispatch(cb, "blur1", [tmp, out ?? src]) { e in e.set(SIMD2<Int32>(0, 1), 0); e.set(radius, 1); e.set(sigma, 2) }
+    }
+
+    /// Kopiert die ganze Textur im vorhandenen Command Buffer.
+    func encodeCopy(_ cb: MTLCommandBuffer, _ src: MTLTexture, to dst: MTLTexture) {
+        let b = cb.makeBlitCommandEncoder()!
+        b.copy(from: src, to: dst)
+        b.endEncoding()
     }
 }
 

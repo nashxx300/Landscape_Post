@@ -18,13 +18,13 @@ struct AdjParams {
     float4 cbMids;
     float4 cbHighs;
     float4 glow;         // cx, cy (uv), Größe (Bildbreiten), Faktor
-    float4 glow2;        // Anzahl, –, –, –
+    float4 glow2;        // Anzahl, ab Rechenart 3, –, –
     float4 depthRange;   // Tiefenmaske: Schwarzpunkt, Weißpunkt (0…1), Tiefen/Nähe (1) / Lichter/Ferne (0), 1 Helligkeit, 2 KI
     float4 blendThisR; float4 blendThisG; float4 blendThisB;    // Blend If je Kanal
     float4 blendUnderR; float4 blendUnderG; float4 blendUnderB;
     float4 extra0;       // Farbton/Sättigung: Farbton (−0,5…0,5), Sättigung, Helligkeit (−1…1), Färben
                          // Schwarzweiß: Rot, Gelb, Grün · Verlaufsumsetzung: Tiefenfarbe (Gamma)
-    float4 extra1;       // Schwarzweiß: Cyan, Blau, Magenta · Verlaufsumsetzung: Mittenfarbe, w = Lage
+    float4 extra1;       // Schwarzweiß: Cyan, Blau, Magenta, w = genau · Verlaufsumsetzung: Mittenfarbe, w = Lage
     float4 extra2;       // Verlaufsumsetzung: Lichterfarbe
     float4 extra3;       // Maskendichte (0…1), Blend-If-Kanäle (Bits R, G, B), umkehren samt Bereichen, samt Gemaltem
     float opacity; int mode; int source; int shapeKind;
@@ -110,9 +110,12 @@ inline float blackWhiteG(float3 c, constant AdjParams &p) {
     float r = c.r, g = c.g, b = c.b;
     float mn = min(r, min(g, b)), mx = max(r, max(g, b)), md = r + g + b - mn - mx;
     float wMax, wMid;
-    if (mx == r) { wMax = wR; wMid = (md == g) ? wY : wM; }
-    else if (mx == g) { wMax = wG; wMid = (md == r) ? wY : wC; }
-    else { wMax = wB; wMid = (md == g) ? wC : wM; }
+    // Die mittlere Farbe: bis Rechenart 2 per Vergleich mit der gerundeten Summe `md` – oft traf er nicht, und
+    // Gelbtöne bekamen das Gewicht von Magenta (fleckig). Ab Rechenart 3 entscheidet der Vergleich der Kanäle.
+    bool exact = p.extra1.w != 0.0;
+    if (mx == r) { wMax = wR; wMid = (exact ? g >= b : md == g) ? wY : wM; }
+    else if (mx == g) { wMax = wG; wMid = (exact ? r >= b : md == r) ? wY : wC; }
+    else { wMax = wB; wMid = (exact ? g >= r : md == g) ? wC : wM; }
     return mn + (md - mn) * wMid + (mx - md) * wMax;
 }
 
@@ -132,8 +135,11 @@ inline float3 hueSatG(float3 c, constant AdjParams &p) {
         float3 hsv = rgb2hsv(g);
         hsv.x = fract(hsv.x + p.extra0.x);
         float s = p.extra0.y;
-        hsv.y = clamp(s > 0.0 ? hsv.y + (1.0 - hsv.y) * s * hsv.y : hsv.y * (1.0 + s), 0.0, 1.0);
+        // Entsättigen ab Rechenart 3 zum Grau gleicher Helligkeit, davor zum hellsten Kanal (HSV).
+        bool toGrey = s < 0.0 && p.extra1.x != 0.0;
+        hsv.y = clamp(s > 0.0 ? hsv.y + (1.0 - hsv.y) * s * hsv.y : hsv.y * (toGrey ? 1.0 : 1.0 + s), 0.0, 1.0);
         o = hsv2rgb(hsv);
+        if (toGrey) o = mix(o, float3(lumG(o)), min(-s, 1.0));
     }
     o = L > 0.0 ? mix(o, float3(1.0), L) : o * (1.0 + L);
     return c + (o - g);
@@ -196,6 +202,8 @@ inline float3 colorBalanceG(float3 g, constant AdjParams &p) {
     float wS = 1.0 - smoothstep(0.0, 0.55, L);
     float wH = smoothstep(0.45, 1.0, L);
     float wM = clamp(1.0 - wS - wH, 0.0, 1.0);
+    // Ab Rechenart 3 läuft die Tiefenfarbe zum Schwarz hin weich aus: Schwarz bleibt schwarz.
+    if (p.glow2.y != 0.0) wS *= smoothstep(0.0, 0.35, L);
     float3 delta = (wS * p.cbShadows.xyz + wM * p.cbMids.xyz + wH * p.cbHighs.xyz) * 0.25;
     float3 o = g + delta;
     if (p.cbShadows.w != 0.0) o += lumG(g) - lumG(o);
@@ -269,6 +277,9 @@ kernel void adjApply(texture2d<float, access::read_write> acc       [[texture(0)
     if (p.subjectMode == 3) m = 0.0;   // kein Motiv gefunden: nirgends
     // Dichte: Schwarz der Maske wird zu Grau.
     m = 1.0 - (1.0 - m) * p.extra3.x;
+
+    // Reparatur: Maskenansicht zeigt die Striche (paint), nur dort wirkt die Ebene.
+    if (p.source == 9) m *= clamp(paint.sample(lin, uv).r, 0.0, 1.0);
 
     if (p.view == 1) {
         // Rot, wo die Ebene wirkt.

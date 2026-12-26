@@ -12,16 +12,18 @@ struct Panel<Content: View, Accessory: View>: View {
     var help: String?
     var modified: Bool = false
     var onReset: (() -> Void)?
+    /// Steht im Kopf, solange zugeklappt ist (z. B. der aktive Look).
+    var summary: String?
     @AppStorage private var expanded: Bool
     @Environment(\.dockSlot) private var slot
     private let accessory: Accessory
     private let content: Content
 
     init(_ title: String, icon: String, id: String, help: String? = nil, expanded: Bool = true,
-         modified: Bool = false, reset: (() -> Void)? = nil,
+         modified: Bool = false, reset: (() -> Void)? = nil, summary: String? = nil,
          @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
         self.title = title; self.icon = icon; self.help = help
-        self.modified = modified; self.onReset = reset
+        self.modified = modified; self.onReset = reset; self.summary = summary
         _expanded = AppStorage(wrappedValue: expanded, "panel." + id)
         self.accessory = accessory(); self.content = content()
     }
@@ -46,6 +48,13 @@ struct Panel<Content: View, Accessory: View>: View {
                         .fill(Color.accentColor)
                         .frame(width: 5, height: 5)
                         .tip(tr("Angepasst"))
+                }
+                if !expanded, let summary {
+                    Text(summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 Spacer(minLength: 4)
                 accessory
@@ -94,10 +103,22 @@ struct Panel<Content: View, Accessory: View>: View {
 
 extension Panel where Accessory == EmptyView {
     init(_ title: String, icon: String, id: String, help: String? = nil, expanded: Bool = true,
-         modified: Bool = false, reset: (() -> Void)? = nil,
+         modified: Bool = false, reset: (() -> Void)? = nil, summary: String? = nil,
          @ViewBuilder content: () -> Content) {
-        self.init(title, icon: icon, id: id, help: help, expanded: expanded, modified: modified, reset: reset, accessory: { EmptyView() }, content: content)
+        self.init(title, icon: icon, id: id, help: help, expanded: expanded, modified: modified, reset: reset, summary: summary, accessory: { EmptyView() }, content: content)
     }
+}
+
+/// Name eines Symbolknopfs für VoiceOver aus seinem Tooltip: die erste Zeile ohne Zusätze („ · …“) und Tastenkürzel.
+func accessibilityName(_ help: String) -> String {
+    var s = help.split(separator: "\n").first.map(String.init) ?? help
+    if let r = s.range(of: " · ") { s = String(s[..<r.lowerBound]) }
+    if s.hasSuffix(")"), let open = s.range(of: " (", options: .backwards) {
+        let inner = s[open.upperBound...].dropLast()
+        // Nur Kürzel entfernen, keine Erklärungen in Klammern.
+        if inner.count <= 3 || inner.contains(where: { "⌘⌥⇧⌃".contains($0) }) { s = String(s[..<open.lowerBound]) }
+    }
+    return s
 }
 
 /// Knopf nur mit Symbol; der Text steht im Tooltip.
@@ -121,6 +142,7 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .tip(help)
+        .accessibilityLabel(accessibilityName(help))
     }
 }
 
@@ -149,6 +171,8 @@ struct IconToggle: View {
         }
         .buttonStyle(.plain)
         .tip(help)
+        .accessibilityLabel(accessibilityName(help))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -177,6 +201,8 @@ struct IconPicker<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .tip(it.help)
+                .accessibilityLabel(accessibilityName(it.help))
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(1)

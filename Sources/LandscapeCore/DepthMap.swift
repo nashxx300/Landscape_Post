@@ -71,10 +71,23 @@ kernel void depthUpsample(texture2d<float, access::read>   guide    [[texture(0)
 """#
 }
 
+private let depthLock = NSLock()
+
 extension MetalContext {
     /// Grobe Tiefe (Modellauflösung, Bildausrichtung) normiert 0…1, 1 = nah, Wurzel der inversen Tiefe. nil, wenn das Modell fehlt.
     public func depthLow(_ tex: MTLTexture) throws -> (w: Int, h: Int, data: [Float])? {
         guard let model = try ModelStore.shared.model(.depth) else { return nil }
+        let raw = try depthRaw(tex, model)
+        // Robust normieren (1.–99.5. Perzentil); das Modell liefert relative inverse Tiefe (groß = nah).
+        let sorted = raw.data.sorted()
+        let lo = sorted[Int(Double(sorted.count - 1) * 0.01)], hi = sorted[Int(Double(sorted.count - 1) * 0.995)]
+        let span = max(hi - lo, 1e-6)
+        // Wurzel spreizt die Ferne: Das Modell drängt Berge und Hintergrund sonst in die untersten 15 %.
+        return (raw.w, raw.h, raw.data.map { min(max(($0 - lo) / span, 0), 1).squareRoot() })
+    }
+
+    /// Ausgabe des Modells ohne Normierung (Himmel ≈ 0), Modellauflösung in Bildausrichtung.
+    func depthRaw(_ tex: MTLTexture, _ model: MLModel) throws -> (w: Int, h: Int, data: [Float]) {
         let rotate = tex.height > tex.width
         let mw = 518, mh = 392
         var cb = queue.makeCommandBuffer()!
@@ -93,6 +106,9 @@ extension MetalContext {
                        from: MTLRegionMake2D(0, 0, mw, mh), mipmapLevel: 0)
         CVPixelBufferUnlockBaseAddress(buf, [])
 
+        // Ein geladenes Modell verträgt nur eine Berechnung zur Zeit (Himmelsmasken können gleichzeitig rechnen).
+        depthLock.lock()
+        defer { depthLock.unlock() }
         let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buf)]))
         guard let ob = out.featureValue(for: "depth")?.imageBufferValue else { throw LPError.message(tr("Tiefe: keine Ausgabe.")) }
         CVPixelBufferLockBaseAddress(ob, .readOnly)
@@ -104,17 +120,11 @@ extension MetalContext {
             let row = (base + y * rb).assumingMemoryBound(to: Float16.self)
             for x in 0..<ow { raw[y * ow + x] = Float(row[x]) }
         }
-        // Robust normieren (1.–99.5. Perzentil); das Modell liefert relative inverse Tiefe (groß = nah).
-        let sorted = raw.sorted()
-        let lo = sorted[Int(Double(sorted.count - 1) * 0.01)], hi = sorted[Int(Double(sorted.count - 1) * 0.995)]
-        let span = max(hi - lo, 1e-6)
-        // Wurzel spreizt die Ferne: Das Modell drängt Berge und Hintergrund sonst in die untersten 15 %.
-        let norm = raw.map { min(max(($0 - lo) / span, 0), 1).squareRoot() }
-        guard rotate else { return (ow, oh, norm) }
+        guard rotate else { return (ow, oh, raw) }
         // Zurückdrehen: Bildpixel (x, y) ↔ Modell (mx = h-1-y, my = x).
         let w = oh, h = ow
         var r = [Float](repeating: 0, count: w * h)
-        for y in 0..<h { for x in 0..<w { r[y * w + x] = norm[x * ow + (ow - 1 - y)] } }
+        for y in 0..<h { for x in 0..<w { r[y * w + x] = raw[x * ow + (ow - 1 - y)] } }
         return (w, h, r)
     }
 

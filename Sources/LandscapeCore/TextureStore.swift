@@ -8,9 +8,7 @@ extension MetalContext {
     public func copy(_ t: MTLTexture) -> MTLTexture {
         let c = makeTexture(t.width, t.height, t.pixelFormat)
         let cb = queue.makeCommandBuffer()!
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: t, to: c)
-        b.endEncoding()
+        encodeCopy(cb, t, to: c)
         cb.commit(); cb.waitUntilCompleted()
         return c
     }
@@ -117,9 +115,7 @@ extension MetalContext {
     func saveRGBA16(_ t: MTLTexture, to url: URL) throws {
         let shared = makeTexture(t.width, t.height, .rgba16Float, storage: .shared)
         let cb = queue.makeCommandBuffer()!
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: t, to: shared)
-        b.endEncoding()
+        encodeCopy(cb, t, to: shared)
         cb.commit(); cb.waitUntilCompleted()
         let bpr = t.width * 8
         var data = Data(count: bpr * t.height)

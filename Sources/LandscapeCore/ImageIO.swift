@@ -172,7 +172,7 @@ extension MetalContext {
 extension Thumbnail {
     /// Volle Auflösung aus dem RAW (CIRAWFilter, Standardentwicklung) für die 100-%-Ansicht beim Sichten;
     /// andere Dateien in voller Größe. sRGB, 8 Bit.
-    public static func fullResolution(_ url: URL) -> CGImage? {
+    public static func developedFullResolution(_ url: URL) -> CGImage? {
         guard let img = try? ImageLoader.loadCIImage(url) else { return nil }
         return MetalContext.shared.ciContext.createCGImage(img, from: img.extent, format: .RGBA8,
                                                            colorSpace: CGColorSpace(name: CGColorSpace.sRGB))

@@ -2,10 +2,13 @@ import CoreML
 import CryptoKit
 import Foundation
 
-// KI-Modelle (Konzept 3.7): werden nicht mit der App ausgeliefert, sondern beim ersten Benutzen geladen,
-// übersetzt und unter `Application Support/Landscape Post/Modelle/` abgelegt.
+// KI-Modelle (Konzept 3.7). Depth Anything V2 liegt fest im App-Bündel (`Contents/Resources/Modelle/`,
+// scripts/fetch-depth-model.sh), weil die Himmelserkennung es auf jedem Mac braucht. SAM 2.1 wird beim ersten
+// Benutzen geladen, übersetzt und unter `Application Support/Landscape Post/Modelle/` abgelegt; ebenso das
+// Tiefenmodell, wo es kein Bündel gibt (lp-cli).
 // Sicherheit: feste Revision statt `main`, SHA-256 je Datei, nur https zu
-// Hugging Face und deren CDN. Ein ausgetauschtes Modell wird so nie übersetzt oder geladen.
+// Hugging Face und deren CDN. Ein ausgetauschtes Modell wird so nie übersetzt oder geladen. Das Bau-Skript liest
+// Revision und Prüfsummen aus dieser Datei (Zeilenform beibehalten).
 
 public enum AIModel: String, CaseIterable, Sendable {
     /// Depth Anything V2 Small (Apache-2.0), Core-ML-Fassung von Apple, Eingabe 518 × 392.
@@ -92,13 +95,34 @@ public final class ModelStore: @unchecked Sendable {
             .appendingPathComponent("Landscape Post/Modelle", isDirectory: true)
     }
 
-    func compiledURL(_ part: String) -> URL { Self.directory.appendingPathComponent(part + ".mlmodelc", isDirectory: true) }
+    /// Mitgelieferte Modelle im App-Bündel (nur lesen). Für Tests einstellbar.
+    nonisolated(unsafe) static var bundledDirectory: URL? = Bundle.main.resourceURL?.appendingPathComponent("Modelle", isDirectory: true)
+
+    private static func url(_ part: String, in dir: URL) -> URL { dir.appendingPathComponent(part + ".mlmodelc", isDirectory: true) }
+
+    private static func exists(_ part: String, in dir: URL?) -> Bool {
+        guard let dir else { return false }
+        return FileManager.default.fileExists(atPath: url(part, in: dir).appendingPathComponent("coremldata.bin").path)
+    }
+
+    /// Fundort eines Teils: `directoryOverride`, dann das Bündel (damit alle Macs dasselbe Modell rechnen), dann
+    /// Application Support. Fehlt es überall, der Ablageort für den Download.
+    func compiledURL(_ part: String) -> URL {
+        if let d = Self.directoryOverride, Self.exists(part, in: d) { return Self.url(part, in: d) }
+        if let d = Self.bundledDirectory, Self.exists(part, in: d) { return Self.url(part, in: d) }
+        return Self.url(part, in: Self.directory)
+    }
+
+    /// Kommt das Modell mit der App? Dann gibt es nichts zu laden oder zu entfernen.
+    public func isBundled(_ m: AIModel) -> Bool {
+        m.parts.allSatisfy { Self.exists($0, in: Self.bundledDirectory) }
+    }
 
     public func isInstalled(_ m: AIModel) -> Bool {
         m.parts.allSatisfy { FileManager.default.fileExists(atPath: compiledURL($0).appendingPathComponent("coremldata.bin").path) }
     }
 
-    /// Lädt das Modell herunter und übersetzt es. `progress` 0…1 (Download).
+    /// Lädt das Modell herunter und übersetzt es. `progress` 0…1 (Download). Mitgelieferte Modelle: nichts zu tun.
     public func install(_ m: AIModel, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         if isInstalled(m) { return }
         let fm = FileManager.default
@@ -129,7 +153,7 @@ public final class ModelStore: @unchecked Sendable {
                 progress(done / total)
             }
             let compiled = try await MLModel.compileModel(at: pkg)
-            let target = compiledURL(part)
+            let target = Self.url(part, in: Self.directory)
             try? fm.removeItem(at: target)
             try fm.moveItem(at: compiled, to: target)
         }
@@ -144,11 +168,12 @@ public final class ModelStore: @unchecked Sendable {
         return h.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Entfernt ein installiertes Modell (Platz freigeben).
+    /// Entfernt ein geladenes Modell (Platz freigeben). Das App-Bündel bleibt unberührt.
     public func remove(_ m: AIModel) throws {
-        lock.lock(); for p in m.parts { loaded[p] = nil }; lock.unlock()
-        for p in m.parts where FileManager.default.fileExists(atPath: compiledURL(p).path) {
-            try FileManager.default.removeItem(at: compiledURL(p))
+        lock.lock(); loaded = loaded.filter { key, _ in !m.parts.contains { key.hasPrefix($0 + "@") } }; lock.unlock()
+        for p in m.parts {
+            let u = Self.url(p, in: Self.directory)
+            if FileManager.default.fileExists(atPath: u.path) { try FileManager.default.removeItem(at: u) }
         }
     }
 
@@ -157,15 +182,21 @@ public final class ModelStore: @unchecked Sendable {
 
     /// Geladener Teil eines Modells oder nil, wenn es nicht installiert ist.
     public func model(_ m: AIModel, part i: Int) throws -> MLModel? {
+        // SAM 2.1: auf CPU/GPU ausführen (ANE kann beim Laden/Kompilieren hängen oder je Klick neu übersetzen).
+        try model(m, part: i, units: m == .segment ? .cpuAndGPU : .all)
+    }
+
+    /// Wie oben mit vorgegebenen Recheneinheiten; je Teil und Einheit ein eigenes geladenes Modell.
+    public func model(_ m: AIModel, part i: Int = 0, units: MLComputeUnits) throws -> MLModel? {
         lock.lock(); defer { lock.unlock() }
         let part = m.parts[i]
-        if let x = loaded[part] { return x }
+        let key = "\(part)@\(units.rawValue)"
+        if let x = loaded[key] { return x }
         guard isInstalled(m) else { return nil }
         let cfg = MLModelConfiguration()
-        // SAM 2.1: auf CPU/GPU ausführen (ANE kann beim Laden/Kompilieren hängen oder je Klick neu übersetzen).
-        cfg.computeUnits = m == .segment ? .cpuAndGPU : .all
+        cfg.computeUnits = units
         let x = try MLModel(contentsOf: compiledURL(part), configuration: cfg)
-        loaded[part] = x
+        loaded[key] = x
         return x
     }
 }

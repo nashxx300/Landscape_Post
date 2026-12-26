@@ -53,6 +53,7 @@ struct EditToolbar: View {
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .tip(CommandID.toggleMask.tooltip + tr(" · schwarz-weiß\(CommandID.toggleMaskBlackWhite.hint)"))
+            .accessibilityLabel(item.title)
         case .maskView:
             Picker(item.title, selection: Binding { model.display } set: { model.display = $0 }) {
                 ForEach(MaskDisplay.allCases) { Text(loc($0.rawValue)).tag($0) }
@@ -96,36 +97,73 @@ struct ItemBar<Item: View>: View {
     private var vertical: Bool { ViewElements.shared.toolbarEdge.isSide }
 
     var body: some View {
+        let items = ToolLayout.shared.station(station).toolbarItems(station.stationID).filter { !hidden.contains($0) }
+        let removable = ToolbarItemID.overflowOrder.filter(items.contains)
         StationBar(station: station) {
-            // Zu schmal für alle Einträge: waagrecht rollen statt abschneiden, mit ‹‹ ›› an den Rändern,
-            // damit sichtbar ist, dass dort noch Werkzeuge liegen.
+            // Zu schmal für alle Einträge: die selten gebrauchten nach und nach ins Überlaufmenü (››). Reicht auch
+            // das nicht, rollt der Rest, mit ‹‹ ›› an den Rändern, damit sichtbar ist, dass dort noch etwas liegt.
             ViewThatFits(in: vertical ? .vertical : .horizontal) {
-                bar(spacers: true)
-                OverflowScroller(axis: vertical ? .vertical : .horizontal) { bar(spacers: false) }
+                ForEach(0...removable.count, id: \.self) { n in
+                    bar(items, moved: Set(removable.prefix(n)), spacers: true)
+                }
+                OverflowScroller(axis: vertical ? .vertical : .horizontal) {
+                    bar(items, moved: Set(removable), spacers: false)
+                }
             }
         }
         .contentShape(Rectangle())
         .contextMenu { ToolbarMenu(station: station) }
     }
 
-    /// Die Einträge in einer Zeile; `spacers` schiebt Ansicht und Verlauf nach rechts (nur wenn alles passt).
-    private func bar(spacers: Bool) -> some View {
-        let items = ToolLayout.shared.station(station).toolbarItems(station.stationID).filter { !hidden.contains($0) }
+    /// Die Einträge in einer Zeile ohne die ins Überlaufmenü verschobenen (`moved`); `spacers` schiebt Ansicht und
+    /// Verlauf nach rechts (nur wenn alles passt).
+    private func bar(_ items: [ToolbarItemID], moved: Set<ToolbarItemID>, spacers: Bool) -> some View {
+        let shown = items.filter { !moved.contains($0) }
         // Hier beginnt der rechte Teil; steht so ein Eintrag schon ganz links, bleibt alles linksbündig.
-        let split = items.firstIndex { $0.group >= 2 } ?? 0
+        let split = shown.firstIndex { $0.group >= 2 } ?? 0
         return StationBar<EmptyView>.stack {
-            ForEach(Array(items.enumerated()), id: \.element) { k, item in
-                if k > 0, items[k - 1].group != item.group {
+            ForEach(Array(shown.enumerated()), id: \.element) { k, item in
+                if k > 0, shown[k - 1].group != item.group {
                     // Ansicht und Verlauf rechts.
                     if spacers, k == split { Spacer(minLength: 12) }
                     else { StationBar<EmptyView>.separator }
                 }
-                view(item)
-                    .modifier(IconsOnly(active: vertical))
-                    .contextMenu { ItemMenu(station: station, item: item, items: items) }
+                entry(item, items)
+            }
+            if !moved.isEmpty {
+                OverflowMenu(vertical: vertical) {
+                    ForEach(items.filter { moved.contains($0) }, id: \.self) { item in
+                        HStack(spacing: 8) {
+                            entry(item, items)
+                            Text(item.title).font(.callout)
+                        }
+                    }
+                }
             }
             if spacers, split == 0 { Spacer(minLength: 0) }
         }
+    }
+
+    private func entry(_ item: ToolbarItemID, _ items: [ToolbarItemID]) -> some View {
+        view(item)
+            .modifier(IconsOnly(active: vertical))
+            .contextMenu { ItemMenu(station: station, item: item, items: items) }
+    }
+}
+
+/// Knopf ›› mit den Einträgen, für die in der Leiste kein Platz ist.
+private struct OverflowMenu<Content: View>: View {
+    let vertical: Bool
+    @ViewBuilder var content: Content
+    @State private var show = false
+
+    var body: some View {
+        IconButton(vertical ? "chevron.down.2" : "chevron.right.2", tr("Weitere Werkzeuge")) { show.toggle() }
+            .popover(isPresented: $show, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) { content }
+                    .padding(10)
+                    .labelStyle(.automatic)
+            }
     }
 }
 
@@ -347,15 +385,10 @@ private struct BrushButton: View {
     @State private var show = false
 
     var body: some View {
-        Button {
-            show.toggle()
-        } label: {
-            Label(String(format: tr("%.0f px · %.0f %%"), model.brush.radius * 2, model.brush.opacity * 100),
-                  systemImage: "slider.horizontal.3")
-                .font(.caption.monospacedDigit())
-        }
+        Button { show.toggle() } label: { BrushButtonLabel(brush: model.brush) }
         .controlSize(.small)
-        .tip(tr("Pinsel"))
+        .tip(BrushButtonLabel.tooltip(model.brush))
+        .accessibilityLabel(BrushButtonLabel.tooltip(model.brush))
         .popover(isPresented: $show) {
             BrushSettings(brush: $model.brush, presets: model.brushPresets, hint: model.brushHint).labelStyle(.automatic)
         }

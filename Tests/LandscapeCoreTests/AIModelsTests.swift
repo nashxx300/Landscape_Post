@@ -91,4 +91,100 @@ final class AIModelsTests: XCTestCase {
         for m in AIModel.allCases { XCTAssertFalse(ModelStore.shared.isInstalled(m)) }
         XCTAssertNil(try ModelStore.shared.model(.depth))
     }
+
+    // ------------------------------------------------------------ Mitgeliefertes Modell (ohne Netz)
+
+    /// Zwei leere Ordner als Bündel und Download-Ablage; danach wird alles zurückgestellt.
+    private func withDirectories(_ body: (_ bundle: URL, _ store: URL) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lp-modelle-\(UUID().uuidString)")
+        let bundle = root.appendingPathComponent("bundle"), store = root.appendingPathComponent("store")
+        let oldOverride = ModelStore.directoryOverride, oldBundled = ModelStore.bundledDirectory
+        ModelStore.directoryOverride = store
+        ModelStore.bundledDirectory = bundle
+        defer {
+            ModelStore.directoryOverride = oldOverride
+            ModelStore.bundledDirectory = oldBundled
+            try? FileManager.default.removeItem(at: root)
+        }
+        try await body(bundle, store)
+    }
+
+    /// Attrappe eines übersetzten Modells (nur die Datei, an der `ModelStore` es erkennt).
+    @discardableResult
+    private func fakeModel(in dir: URL) throws -> URL {
+        let m = dir.appendingPathComponent(AIModel.depth.rawValue + ".mlmodelc")
+        try FileManager.default.createDirectory(at: m, withIntermediateDirectories: true)
+        let f = m.appendingPathComponent("coremldata.bin")
+        try Data("x".utf8).write(to: f)
+        return f
+    }
+
+    private func location() -> String { ModelStore.shared.compiledURL(AIModel.depth.rawValue).standardizedFileURL.path }
+
+    func testBundledModelIsFound() async throws {
+        try await withDirectories { bundle, _ in
+            try fakeModel(in: bundle)
+            XCTAssertTrue(ModelStore.shared.isBundled(.depth))
+            XCTAssertTrue(ModelStore.shared.isInstalled(.depth))
+            XCTAssertTrue(location().hasPrefix(bundle.standardizedFileURL.path))
+            XCTAssertFalse(ModelStore.shared.isBundled(.segment))
+            XCTAssertFalse(ModelStore.shared.isInstalled(.segment))
+        }
+    }
+
+    func testRemoveKeepsBundledModel() async throws {
+        try await withDirectories { bundle, store in
+            let shipped = try fakeModel(in: bundle)
+            let downloaded = try fakeModel(in: store)
+            try ModelStore.shared.remove(.depth)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: downloaded.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: shipped.path))
+            XCTAssertTrue(ModelStore.shared.isInstalled(.depth))
+            try ModelStore.shared.remove(.depth)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: shipped.path))
+        }
+    }
+
+    func testInstallDoesNothingForBundledModel() async throws {
+        try await withDirectories { bundle, store in
+            try fakeModel(in: bundle)
+            try await ModelStore.shared.install(.depth) { _ in XCTFail("Download gestartet") }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.path))
+        }
+    }
+
+    func testDirectoryOverrideBeatsBundle() async throws {
+        try await withDirectories { bundle, store in
+            try fakeModel(in: bundle)
+            try fakeModel(in: store)
+            XCTAssertTrue(location().hasPrefix(store.standardizedFileURL.path))
+        }
+    }
+
+    func testMissingModel() async throws {
+        try await withDirectories { _, _ in
+            XCTAssertFalse(ModelStore.shared.isBundled(.depth))
+            XCTAssertFalse(ModelStore.shared.isInstalled(.depth))
+            XCTAssertNil(try ModelStore().model(.depth))
+            XCTAssertNil(try ModelStore().model(.depth, part: 0, units: .cpuOnly))
+        }
+    }
+
+    /// Mit dem echten Modell aus `build/modelle/` (sonst übersprungen): je Recheneinheit ein eigenes geladenes Modell.
+    func testModelPerComputeUnits() async throws {
+        let real = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("build/modelle")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: real.appendingPathComponent(AIModel.depth.rawValue + ".mlmodelc/coremldata.bin").path),
+                          "build/modelle fehlt (scripts/fetch-depth-model.sh)")
+        try await withDirectories { _, _ in
+            ModelStore.bundledDirectory = real
+            let s = ModelStore()
+            let all = try XCTUnwrap(s.model(.depth))
+            let cpu = try XCTUnwrap(s.model(.depth, part: 0, units: .cpuOnly))
+            XCTAssertEqual(all.configuration.computeUnits, .all)
+            XCTAssertEqual(cpu.configuration.computeUnits, .cpuOnly)
+            XCTAssertTrue(try s.model(.depth, part: 0) === all)
+            XCTAssertTrue(try s.model(.depth, part: 0, units: .cpuOnly) === cpu)
+        }
+    }
 }

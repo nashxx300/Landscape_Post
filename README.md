@@ -1,5 +1,7 @@
 # Landscape Post
 
+[![Prüfung](https://github.com/nashxx300/Landscape_Post/actions/workflows/pruefung.yml/badge.svg)](https://github.com/nashxx300/Landscape_Post/actions/workflows/pruefung.yml)
+
 *A native Mac app for landscape and wildlife photos: develop RAWs, stack focus and exposure series, stitch panoramas,
 and finish with layers and masks. The app and the [User Guide](docs/User%20Guide.md) are available in English and German.
 [Read this page in English](#english).*
@@ -10,7 +12,7 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
 
 ![Landscape Post – Kombinieren einer Fokusreihe](docs/screenshots/3-kombinieren.jpg)
 
-> **Status: Alpha (Version 0.5.6).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
+> **Status: Alpha (Version 0.7).** Die App wird aktiv entwickelt und im Alltag benutzt, ist aber noch nicht
 > breit getestet. Bitte mit Kopien der Bilder arbeiten oder ein Backup haben. Die Oberfläche gibt es
 > auf Deutsch und Englisch.
 
@@ -23,9 +25,13 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
   `Trash`). Sterne und Farbetiketten stehen in XMP-Dateien und sind auch für andere Bildprogramme lesbar.
 - **Import:** Karte zuerst sichten und bewerten, dann nur die guten Bilder umbenannt
   kopieren, mit IPTC-Vorlage.
+- **Sichten:** Raster, Einzelbild und Vergleich mit Sternen, Farben, Alben und Filtern, gebaut mit
+  [Photo_sort](https://github.com/nashxx300/Photo_sort).
 - **Serien werden erkannt:** Fokusreihe, Belichtungsreihe, Panorama, Serie. Die Verrechnung ist wählbar.
 - **Kombinieren:** Ausrichten, Fokus-Stacking, Himmelsmaske für Belichtungsreihen, HDR, Panorama mit
-  Multi-Band-Blending, Stapel (Mittelwert/Median/Max für Wasser und Wolken), Wellen einmalen, Milchstraße.
+  Multi-Band-Blending, Stapel (Mittelwert/Median/Max für Wasser und Wolken), Wellen einmalen, Milchstraße. Passt eine
+  Ebene nicht genau, lässt sie sich von Hand verschieben, drehen und über ein Gitter verformen.
+- **Himmel automatisch erkannt**, auch hinter Bäumen und Bergkanten, mit einem Tiefenmodell, das auf dem Mac rechnet.
 - **Ebenen & Masken:** Verlauf, Radial, Pinsel, Luminanz- und Farbbereichsmasken, Blend If,
   26 Füllmethoden, Gruppen, Kurven, Farbbalance, Dodge & Burn, Glow, Vignette, Reparatur.
 - **Looks:** fertige Bearbeitungen für Landschaft und Wildlife mit einem Klick, eigene lassen sich sichern. Tiere werden
@@ -33,6 +39,8 @@ ausarbeiten – ohne zwischen mehreren Programmen zu wechseln.
 - **Schnellbearbeitung:** viele Bilder auf einmal, passend zur erkannten Szene entwickelt.
 - **Alles bleibt änderbar:** Jede Variante speichert Entwicklung, Ebenen und Masken. Ändert man am Ende die
   Belichtung einer einzelnen Aufnahme, rechnet sich das fertige Bild neu. Autosave und Rückgängig für alles.
+- **Fertige Bilder bleiben, wie sie sind:** Verbessert eine neue Version die Entwicklung, gilt das für neue Varianten.
+  Vorhandene rechnen weiter wie bisher, bis man sie umstellt.
 - **Oberfläche nach Maß:** Werkzeuge verschieben, eigene Reiter anlegen, Werkzeugleiste und Filmstreifen anders anordnen,
   Arbeitsbereiche sichern. Die Tastenbelegung lässt sich anpassen.
 - **Deutsch und Englisch:** folgt der Sprache des Mac oder wird unter *Einstellungen* (⌘,) gewählt.
@@ -58,8 +66,8 @@ es schon hier, für einzelne Aufnahmen.
 
 ### 3 Kombinieren
 
-Die App richtet die Aufnahmen aus und berechnet die Masken. Rechts stehen die nächsten Schritte, unten die
-Ansichten Ergebnis, Vorher, Maske und Differenz.
+Die App richtet die Aufnahmen aus und berechnet die Masken. Rechts stehen die nächsten Schritte, unter dem
+Bild die Ansichten Ergebnis, Vorher, Maske und Ebene.
 
 ![Kombinieren](docs/screenshots/3-kombinieren.jpg)
 
@@ -111,7 +119,8 @@ xattr -dr com.apple.quarantine "/Applications/Landscape Post.app"
 
 ### Selbst bauen
 
-Benötigt Xcode 26 oder neuer (oder die Command Line Tools mit Swift 6.2).
+Benötigt Xcode 26 oder neuer. Der erste Bau lädt [Photo_sort](https://github.com/nashxx300/Photo_sort) und das
+Tiefenmodell (48 MB, feste Fassung mit Prüfsumme).
 
 ```sh
 git clone https://github.com/nashxx300/Landscape_Post.git
@@ -156,14 +165,16 @@ Die ausführliche Anleitung mit allen Tastenkürzeln steht in
 Eine App, die mit deinen Fotos arbeitet, muss besonders sorgfältig sein. Darauf achte ich:
 
 - **Deine Fotos bleiben auf deinem Mac.** Die App lädt nichts hoch und sammelt keine Daten. Ins Internet geht sie nur, um
-  die beiden KI-Modelle zu holen, wenn du sie zum ersten Mal benutzt (von huggingface.co, feste Fassung mit Prüfsumme).
+  das KI-Modell für *Objekt auswählen* zu holen, und das erst auf deinen Wunsch (von huggingface.co, feste Fassung mit
+  Prüfsumme).
 - **Originale bleiben unverändert.** Jede Bearbeitung steht in einer eigenen Variante. Gelöschtes kommt in den Papierkorb.
   Einzige Ausnahme sind Dateien auf der Speicherkarte: Löschst du sie dort oder wählst beim Import das Löschen danach,
   sind sie endgültig weg.
 - **Dateien von anderen werden geprüft.** Varianten und Sessions aus fremder Hand sollen keine Programme starten, nichts aus
   dem Internet abrufen und an anderen Orten nichts löschen können. Der Quelltext wird gezielt auf solche Lücken durchgesehen,
   Funde werden behoben und mit Tests abgesichert.
-- **Offen und nachprüfbar.** Der ganze Quelltext steht hier. Wer der fertigen App nicht vertraut, kann sie selbst bauen.
+- **Offen und nachprüfbar.** Der ganze Quelltext steht hier, und jede Änderung wird automatisch gebaut und getestet. Wer
+  der fertigen App nicht vertraut, kann sie selbst bauen.
 
 **Download prüfen (freiwillig):** So siehst du, ob deine `Landscape.Post.zip` genau die Datei von hier ist und unterwegs nicht
 beschädigt oder ausgetauscht wurde.
@@ -184,7 +195,7 @@ Landscape Post ist kostenlos und bleibt es. Wer sich bedanken möchte, kann mir 
 
 [MIT](LICENSE) – frei nutzbar, veränderbar und weitergebbar, solange der Copyright-Hinweis erhalten bleibt.
 
-KI-Modelle werden nicht mitgeliefert, sondern beim ersten Benutzen geladen:
+KI-Modelle: Depth Anything V2 Small kommt mit der App, SAM 2.1 wird beim ersten Benutzen geladen.
 
 | Modell | Zweck | Lizenz |
 |---|---|---|
@@ -198,7 +209,7 @@ KI-Modelle werden nicht mitgeliefert, sondern beim ersten Benutzen geladen:
 **From RAW to the finished landscape photo in one Mac app.** Combine focus stacks, exposure series, panoramas, waves
 and long exposures, then finish the picture with layers and masks.
 
-> **Status: alpha (version 0.5.6).** The app is in daily use and under active development, but it has not been widely
+> **Status: alpha (version 0.7).** The app is in daily use and under active development, but it has not been widely
 > tested. Please work with copies of your photos or keep a backup.
 
 ![Landscape Post – combining a focus stack](docs/screenshots/en/3-combine.jpg)
@@ -210,13 +221,19 @@ and long exposures, then finish the picture with layers and masks.
 - **Sessions are ordinary folders** (`Capture`, `Selects`, `Variants`, `Output`, `Trash`). Star ratings and color labels
   are stored in XMP files that other photo apps can read.
 - **Import:** cull and rate on the card first, then copy and rename only the good photos, with an IPTC template.
+- **Culling:** grid, single image and compare views with stars, color labels, albums and filters, built with
+  [Photo_sort](https://github.com/nashxx300/Photo_sort).
 - **Series detection:** focus stacks, exposure series, panoramas and bursts.
 - **Combining:** alignment, focus stacking, sky masks for exposure series, HDR, panoramas with multi-band blending,
-  stacks (mean, median, maximum), painting in waves, Milky Way.
+  stacks (mean, median, maximum), painting in waves, Milky Way. If a layer does not line up, move, rotate or warp it
+  by hand.
+- **Automatic sky detection**, even behind trees and ridges, with a depth model that runs on your Mac.
 - **Layers and masks:** gradient, radial, brush, luminance and color range masks, Blend If, 26 blend modes, groups,
   curves, color balance, dodge & burn, glow, vignette, repair.
 - **Looks** for landscape and wildlife with one click; you can save your own.
 - **Everything stays editable:** each variant stores its development settings, layers and masks.
+- **Finished pictures stay as they are:** when a new version improves the processing, it applies to new variants. Existing
+  ones keep their look until you convert them.
 - **Customizable interface:** move tools, create your own tabs, rearrange the toolbar and filmstrip, save workspaces,
   change the keyboard shortcuts.
 - **Export** as 16-bit TIFF, JPEG, HEIC or 16-bit PNG, with output sharpening for screen or print.
@@ -252,7 +269,9 @@ DNG, JPEG, HEIC, TIFF and PNG work as well.
 4. Open *System Settings → Privacy & Security*, scroll to the bottom and click **Open Anyway** next to Landscape Post.
    You only need to do this once.
 
-The warning appears because the app is not notarized by Apple. To build the app yourself, you need Xcode 26 or later:
+The warning appears because the app is not notarized by Apple. To build the app yourself, you need Xcode 26 or later. The
+first build downloads [Photo_sort](https://github.com/nashxx300/Photo_sort) and the depth model (48 MB, a fixed version
+with a checksum):
 
 ```sh
 git clone https://github.com/nashxx300/Landscape_Post.git
@@ -275,14 +294,15 @@ The app follows the language of your Mac. You can change it in *Settings* (⌘,)
 
 An app that works with your photos has to be especially careful. This is what I pay attention to:
 
-- **Your photos stay on your Mac.** The app uploads nothing and collects no data. It only goes online to fetch the two AI
-  models when you use them for the first time (from huggingface.co, a fixed version with a checksum).
+- **Your photos stay on your Mac.** The app uploads nothing and collects no data. It only goes online to fetch the
+  AI model for *Select Object*, and only when you ask for it (from huggingface.co, a fixed version with a checksum).
 - **Originals stay unchanged.** Every edit is stored in a variant of its own. Deleted files go to the Trash. The only
   exception is the memory card: files you delete there, or have deleted after an import, are gone for good.
 - **Files from other people are checked.** Variants and sessions from elsewhere should not be able to start programs, fetch
   anything from the internet or delete anything in other places. The source code is reviewed specifically for such gaps;
   findings are fixed and covered by tests.
-- **Open and verifiable.** The complete source code is here. If you don't trust the finished app, you can build it yourself.
+- **Open and verifiable.** The complete source code is here, and every change is built and tested automatically. If you
+  don't trust the finished app, you can build it yourself.
 
 **Verify the download (optional):** this shows whether your `Landscape.Post.zip` is exactly the file from here and was not
 damaged or replaced on the way.
@@ -302,5 +322,5 @@ Landscape Post is free and will stay free. If you would like to say thanks, you 
 ### More
 
 - [User Guide](docs/User%20Guide.md): all stations, tools and keyboard shortcuts
-- [MIT License](LICENSE). The AI models are not included; the app downloads them the first time they are needed. Both
-  are licensed under Apache-2.0 (see the table above).
+- [MIT License](LICENSE). The depth model comes with the app, the model for selecting objects is downloaded the first
+  time it is needed. Both are licensed under Apache-2.0 (see the table above).

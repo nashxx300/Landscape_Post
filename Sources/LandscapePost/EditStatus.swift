@@ -1,8 +1,9 @@
+import AppKit
 import LandscapeCore
 import LandscapeEditor
 import SwiftUI
 
-// Status beim Bearbeiten (Entwickeln, Licht & Farbe): Grün = fertig, Gelb = in Bearbeitung, Rot = ausgeschieden.
+// Status beim Bearbeiten (Entwickeln bis Export): Grün = fertig, Gelb = in Bearbeitung, Rot = ausgeschieden.
 // Gespeichert als Farbetikett der Aufnahmen der offenen Variante (XMP wie in Sichten), damit Sichten, Filter,
 // Session-Streifen und andere Programme ihn sehen.
 
@@ -29,11 +30,19 @@ extension AppModel {
             // Sterne frisch aus der Datei, damit sie nicht überschrieben werden.
             var r = Library.rating(for: f.info)
             r.label = new
-            do { try Library.setRating(r, for: f.url) } catch { library.status = "\(error)"; continue }
+            do { try Library.setRating(r, for: f.url) } catch { library.status = error.localizedDescription; continue }
             let key = SessionStrip.key(f.url)
             for p in library.photos where SessionStrip.key(p.url) == key { library.ratings[p.url] = r }
         }
         statusRevision += 1
+    }
+
+    /// Statustaste in Kombinieren und Export (in Entwickeln und Licht & Farbe läuft sie über `LightModel`).
+    func performStatusKey(_ e: NSEvent) -> Bool {
+        guard !e.modifierFlags.contains(.command),
+              let label = CommandID.matching(e, in: station.stationID).compactMap(\.statusLabel).first else { return false }
+        setEditLabel(label)
+        return true
     }
 }
 
@@ -55,6 +64,8 @@ struct StatusButtons: View {
                 }
                 .buttonStyle(.plain)
                 .tip(c.tooltip)
+                .accessibilityLabel(accessibilityName(c.tooltip))
+                .accessibilityAddTraits(current == l ? .isSelected : [])
             }
         }
         .disabled(app.project == nil)

@@ -49,6 +49,18 @@ kernel void repairInpaintInit(texture2d<float, access::sample> cur  [[texture(0)
     dst.write(float4(c * w, w), gid);
 }
 
+// Masken mehrerer Striche zusammenfassen.
+kernel void maskClear(texture2d<float, access::write> dst [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
+    if (outside(gid, dst)) return;
+    dst.write(float4(0.0), gid);
+}
+kernel void maskMax(texture2d<float, access::read>       src [[texture(0)]],
+                    texture2d<float, access::read_write> dst [[texture(1)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
+    dst.write(float4(max(src.read(gid).r, dst.read(gid).r)), gid);
+}
+
 // Objekt-Maske weich um einige Pixel erweitern, damit keine Ränder stehen bleiben.
 kernel void maskDilate(texture2d<float, access::read>  src [[texture(0)]],
                        texture2d<float, access::write> dst [[texture(1)]],
@@ -224,21 +236,13 @@ extension LightEngine {
     /// Strich- oder Objektmaske in der Größe w×h (weiche Kante), zwischengespeichert.
     func strokeMask(_ s: RepairStroke, _ w: Int, _ h: Int) -> MTLTexture {
         var hs = Hasher()
-        hs.combine(s.points); hs.combine(s.radius); hs.combine(s.maskData); hs.combine(s.expand)
+        hs.combine(s.points); hs.combine(s.radius); hs.combine(allBytes: s.maskData); hs.combine(s.expand)
         hs.combine(s.mode == nil || s.mode == .heal || s.mode == .inpaint)
         hs.combine(w); hs.combine(h); hs.combine(fullScale)
         let key = hs.finalize()
         if let m = strokeMasks[key] { return m }
         let m = ctx.makeTexture(w, h, .r16Float)
-        if let data = s.maskData,
-           let provider = CGDataProvider(data: data as CFData),
-           let cg = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
-            var buf = [UInt8](repeating: 0, count: w * h)
-            let cs = CGColorSpaceCreateDeviceGray()
-            if let cgCtx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: cs, bitmapInfo: CGImageAlphaInfo.none.rawValue) {
-                cgCtx.interpolationQuality = .high
-                cgCtx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-            }
+        if let data = s.maskData, let buf = grayMask(data, w, h, quality: .high) {
             let raw = ctx.makeTexture(w, h, .r8Unorm, storage: .shared)
             raw.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: buf, bytesPerRow: w)
             let baseR = max(3, min(14, Int(round(Double(min(w, h)) * 0.005))))
@@ -258,13 +262,19 @@ extension LightEngine {
         return m
     }
 
+    /// Alle Striche einer Reparatur-Ebene als eine Maske (für die Maskenansicht).
+    func strokesTexture(_ cb: MTLCommandBuffer, _ acc: MTLTexture, _ a: Adjustment) -> MTLTexture {
+        let all = ctx.makeTexture(acc.width, acc.height, .r16Float)
+        ctx.dispatch(cb, "maskClear", [all])
+        for s in a.repairs { ctx.dispatch(cb, "maskMax", [strokeMask(s, acc.width, acc.height), all]) }
+        return all
+    }
+
     /// Reparatur: Ergebnis-Textur mit allen Strichen (nacheinander, spätere sehen frühere).
     func repairTexture(_ cb: MTLCommandBuffer, _ acc: MTLTexture, _ a: Adjustment) -> MTLTexture {
         let w = acc.width, h = acc.height
         var cur = ctx.makeTexture(w, h)
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: acc, to: cur)
-        b.endEncoding()
+        ctx.encodeCopy(cb, acc, to: cur)
         guard !a.repairs.isEmpty else { return cur }
         // Pyramide einmal anlegen, für jeden Strich wiederverwenden.
         var levels = [ctx.makeTexture(w, h, .rgba16Float)]
@@ -317,88 +327,122 @@ extension LightEngine {
     public func findSource(for s: RepairStroke, in tex: MTLTexture) -> [Double] {
         guard !s.points.isEmpty || s.maskData != nil else { return [0, 0] }
         lock.lock(); defer { lock.unlock() }
+        let (img, w, h) = gammaPixels(tex)
+        let r = max(1.5, s.radius / fullScale * Double(w) / Double(max(tex.width, 1)))
+        let area: SourceArea
+        if let data = s.maskData, s.points.isEmpty, let mask = grayMask(data, w, h, quality: .default) {
+            guard let found = maskArea(mask, w, h) else { return [0, 0] }
+            area = found
+        } else {
+            guard let found = strokeArea(s.points, radius: r, w, h) else { return s.offset }
+            area = found
+        }
+        guard !area.inside.isEmpty, area.maxX > area.minX, area.maxY > area.minY else { return [0, 0] }
+        let extent = max(Double(area.maxX - area.minX), Double(area.maxY - area.minY))
+        guard let best = bestOffset(img, w, h, area, extent: extent) else {
+            return s.mode == .inpaint ? [0, 0] : [Double(max(extent, area.radius * 3)) / Double(w), 0]
+        }
+        return [Double(best.dx) / Double(w), Double(best.dy) / Double(h)]
+    }
+
+    /// Das auf höchstens 512 px verkleinerte Bild in Gamma-Werten, damit Unterschiede in dunklen Bereichen zählen.
+    private func gammaPixels(_ tex: MTLTexture) -> (img: [SIMD3<Float>], w: Int, h: Int) {
         let cb = ctx.queue.makeCommandBuffer()!
         let small = ctx.downscale(tex, maxSide: 512, cb)
         let shared = ctx.makeTexture(small.width, small.height, .rgba16Float, storage: .shared)
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: small, to: shared)
-        b.endEncoding()
+        ctx.encodeCopy(cb, small, to: shared)
         cb.commit(); cb.waitUntilCompleted()
         let w = shared.width, h = shared.height
         var px = [Float16](repeating: 0, count: w * h * 4)
         shared.getBytes(&px, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
-        // Gamma-Werte, damit Unterschiede in dunklen Bereichen zählen.
         var img = [SIMD3<Float>](repeating: .zero, count: w * h)
         for i in 0..<(w * h) {
             img[i] = SIMD3(pow(max(Float(px[i * 4]), 0), 1 / 2.2), pow(max(Float(px[i * 4 + 1]), 0), 1 / 2.2),
                            pow(max(Float(px[i * 4 + 2]), 0), 1 / 2.2))
         }
+        return (img, w, h)
+    }
+
+    /// Strich im verkleinerten Bild: seine Pixel, der Vergleichsring darum und der Rahmen um beides.
+    private struct SourceArea {
+        var inside: Set<Int>
+        var ring: [Int]
+        var minX, maxX, minY, maxY: Int
+        /// Halbe Strichbreite; bei Masken die Ringbreite.
+        var radius: Double
+    }
+
+    /// Bereich eines Maskenstrichs; nil, wenn die Maske leer ist.
+    private func maskArea(_ buf: [UInt8], _ w: Int, _ h: Int) -> SourceArea? {
         var inside = Set<Int>(), ring: [Int] = []
         var minX = w - 1, maxX = 0, minY = h - 1, maxY = 0
-        var r = max(1.5, s.radius / fullScale * Double(w) / Double(max(tex.width, 1)))
-        if let data = s.maskData, s.points.isEmpty,
-           let provider = CGDataProvider(data: data as CFData),
-           let cg = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
-            var buf = [UInt8](repeating: 0, count: w * h)
-            let cs = CGColorSpaceCreateDeviceGray()
-            if let cgCtx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: cs, bitmapInfo: CGImageAlphaInfo.none.rawValue) {
-                cgCtx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-            }
-            for y in 0..<h {
-                for x in 0..<w where buf[y * w + x] > 75 {
-                    inside.insert(y * w + x)
-                    minX = min(minX, x); maxX = max(maxX, x)
-                    minY = min(minY, y); maxY = max(maxY, y)
-                }
-            }
-            guard !inside.isEmpty else { return [0, 0] }
-            let band = 4
-            minX = max(0, minX - band); maxX = min(w - 1, maxX + band)
-            minY = max(0, minY - band); maxY = min(h - 1, maxY + band)
-            for y in minY...maxY {
-                for x in minX...maxX {
-                    let idx = y * w + x
-                    guard !inside.contains(idx) else { continue }
-                    var near = false
-                    for dy in -band...band where !near && y + dy >= 0 && y + dy < h {
-                        for dx in -band...band where x + dx >= 0 && x + dx < w {
-                            if inside.contains((y + dy) * w + (x + dx)) { near = true; break }
-                        }
-                    }
-                    if near { ring.append(idx) }
-                }
-            }
-            r = Double(band)
-        } else {
-            let pts = s.points.map { SIMD2(Double($0[0]) * Double(w), Double($0[1]) * Double(h)) }
-            let band = max(2.0, r * 0.6)
-            minX = max(0, Int((pts.map(\.x).min()! - r - band).rounded(.down)))
-            maxX = min(w - 1, Int((pts.map(\.x).max()! + r + band).rounded(.up)))
-            minY = max(0, Int((pts.map(\.y).min()! - r - band).rounded(.down)))
-            maxY = min(h - 1, Int((pts.map(\.y).max()! + r + band).rounded(.up)))
-            guard maxX > minX, maxY > minY else { return s.offset }
-            let step = max(1, Int(r / 2))
-            let sample = stride(from: 0, to: pts.count, by: step).map { pts[$0] } + [pts.last!]
-            for y in minY...maxY {
-                for x in minX...maxX {
-                    let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
-                    let d = sample.map { simd_length(q - $0) }.min()!
-                    if d <= r { inside.insert(y * w + x) } else if d <= r + band { ring.append(y * w + x) }
-                }
+        for y in 0..<h {
+            for x in 0..<w where buf[y * w + x] > 75 {
+                inside.insert(y * w + x)
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
             }
         }
-        guard !inside.isEmpty, maxX > minX, maxY > minY else { return [0, 0] }
-        let extent = max(Double(maxX - minX), Double(maxY - minY))
+        guard !inside.isEmpty else { return nil }
+        let band = 4
+        minX = max(0, minX - band); maxX = min(w - 1, maxX + band)
+        minY = max(0, minY - band); maxY = min(h - 1, maxY + band)
+        for y in minY...maxY {
+            for x in minX...maxX {
+                let idx = y * w + x
+                guard !inside.contains(idx) else { continue }
+                var near = false
+                for dy in -band...band where !near && y + dy >= 0 && y + dy < h {
+                    for dx in -band...band where x + dx >= 0 && x + dx < w {
+                        if inside.contains((y + dy) * w + (x + dx)) { near = true; break }
+                    }
+                }
+                if near { ring.append(idx) }
+            }
+        }
+        return SourceArea(inside: inside, ring: ring, minX: minX, maxX: maxX, minY: minY, maxY: maxY, radius: Double(band))
+    }
+
+    /// Bereich eines gemalten Strichs mit halber Breite `r`; nil, wenn er außerhalb des Bilds liegt oder keine Punkte hat
+    /// (Maskenstrich mit unlesbarer Maske).
+    private func strokeArea(_ points: [[Double]], radius r: Double, _ w: Int, _ h: Int) -> SourceArea? {
+        guard !points.isEmpty else { return nil }
+        let pts = points.map { SIMD2(Double($0[0]) * Double(w), Double($0[1]) * Double(h)) }
+        let band = max(2.0, r * 0.6)
+        let minX = max(0, Int((pts.map(\.x).min()! - r - band).rounded(.down)))
+        let maxX = min(w - 1, Int((pts.map(\.x).max()! + r + band).rounded(.up)))
+        let minY = max(0, Int((pts.map(\.y).min()! - r - band).rounded(.down)))
+        let maxY = min(h - 1, Int((pts.map(\.y).max()! + r + band).rounded(.up)))
+        guard maxX > minX, maxY > minY else { return nil }
+        var inside = Set<Int>(), ring: [Int] = []
+        let step = max(1, Int(r / 2))
+        let sample = stride(from: 0, to: pts.count, by: step).map { pts[$0] } + [pts.last!]
+        for y in minY...maxY {
+            for x in minX...maxX {
+                let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+                let d = sample.map { simd_length(q - $0) }.min()!
+                if d <= r { inside.insert(y * w + x) } else if d <= r + band { ring.append(y * w + x) }
+            }
+        }
+        return SourceArea(inside: inside, ring: ring, minX: minX, maxX: maxX, minY: minY, maxY: maxY, radius: r)
+    }
+
+    /// Probiert Versätze auf Kreisen um den Strich; nil, wenn keiner ins Bild passt, ohne den Strich zu überdecken.
+    private func bestOffset(_ img: [SIMD3<Float>], _ w: Int, _ h: Int, _ area: SourceArea,
+                            extent: Double) -> (dx: Int, dy: Int)? {
+        let inside = area.inside, ring = area.ring, r = area.radius
+        // Feste Reihenfolge: Die Summe unten hinge sonst in der letzten Stelle vom Programmstart ab.
+        let pixels = inside.sorted()
         var best = (dx: 0, dy: 0), bestCost = Double.infinity
         for dist in [0.8, 1.1, 1.5, 2.0, 2.8, 4.0, 5.5] {
             let d = max(extent * 0.5, r * 1.2) * dist + r
             for k in 0..<24 {
                 let ang = Double(k) / 24 * 2 * .pi
                 let dx = Int((cos(ang) * d).rounded()), dy = Int((sin(ang) * d).rounded())
-                guard minX + dx >= 0, maxX + dx < w, minY + dy >= 0, maxY + dy < h else { continue }
+                guard area.minX + dx >= 0, area.maxX + dx < w, area.minY + dy >= 0, area.maxY + dy < h else { continue }
                 // Quelle darf den Strich nicht enthalten.
                 var overlap = 0
-                for i in inside where inside.contains(i + dy * w + dx) { overlap += 1 }
+                for i in pixels where inside.contains(i + dy * w + dx) { overlap += 1 }
                 if overlap > 0 { continue }
                 var cost = 0.0
                 for i in ring {
@@ -410,14 +454,29 @@ extension LightEngine {
                 for i in ring { mean += img[i]; n += 1 }
                 mean /= max(n, 1)
                 var inner = 0.0
-                for i in inside { let e = img[i + dy * w + dx] - mean; inner += Double(simd_dot(e, e)) }
+                for i in pixels { let e = img[i + dy * w + dx] - mean; inner += Double(simd_dot(e, e)) }
                 cost = cost / Double(max(ring.count, 1)) + 0.5 * inner / Double(max(inside.count, 1))
                 cost *= 1 + 0.03 * dist   // näher ist besser
                 if cost < bestCost { bestCost = cost; best = (dx, dy) }
             }
         }
-        if bestCost == .infinity { return s.mode == .inpaint ? [0, 0] : [Double(max(extent, r * 3)) / Double(w), 0] }
-        return [Double(best.dx) / Double(w), Double(best.dy) / Double(h)]
+        return bestCost == .infinity ? nil : best
+    }
+
+    /// Zeichnet ein Masken-PNG als 8-Bit-Graustufen in w×h; nil, wenn die Daten kein PNG sind.
+    private func grayMask(_ data: Data, _ w: Int, _ h: Int, quality: CGInterpolationQuality) -> [UInt8]? {
+        guard let provider = CGDataProvider(data: data as CFData),
+              let cg = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        var buf = [UInt8](repeating: 0, count: w * h)
+        buf.withUnsafeMutableBytes { bytes in
+            if let cgCtx = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) {
+                cgCtx.interpolationQuality = quality
+                cgCtx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+        }
+        return buf
     }
 
     /// Kodiert eine r16Float-Maskentextur (0…1) als kompaktes 8-Bit-Graustufen-PNG für `RepairStroke.maskData`.
@@ -426,9 +485,7 @@ extension LightEngine {
         let w = tex.width, h = tex.height
         let shared = ctx.makeTexture(w, h, .r16Float, storage: .shared)
         let cb = ctx.queue.makeCommandBuffer()!
-        let b = cb.makeBlitCommandEncoder()!
-        b.copy(from: tex, to: shared)
-        b.endEncoding()
+        ctx.encodeCopy(cb, tex, to: shared)
         cb.commit(); cb.waitUntilCompleted()
         var px = [Float16](repeating: 0, count: w * h)
         shared.getBytes(&px, bytesPerRow: w * 2, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)

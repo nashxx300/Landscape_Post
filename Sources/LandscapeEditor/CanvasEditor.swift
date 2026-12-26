@@ -41,10 +41,11 @@ public enum PaintTone: String, CaseIterable, Identifiable, Sendable {
     public var linear: SIMD3<Float> {
         switch self {
         case .white: SIMD3(1, 1, 1)
-        case .warm: SIMD3(1, 0.72, 0.42)
+        case .warm: SIMD3(1, 0.90, 0.74)
         case .black: SIMD3(0, 0, 0)
         }
     }
+    public var linearDoubles: [Double] { [linear.x, linear.y, linear.z].map(Double.init) }
 }
 
 /// Modus der Pipette im Bild.
@@ -73,6 +74,10 @@ public final class CanvasEditor {
     }
     public var brush: Brush = { var b = Brush(); b.radius = 300; b.hardness = 0; b.opacity = 1; return b }()
     public var tone = PaintTone.white
+    /// Farbe von „Warm aufhellen“ (linear), wählbar; die App merkt sie sich.
+    public var warmColor = PaintTone.warm.linear
+    /// Farbe, mit der „Dodge & Burn“ gerade malt.
+    public var paintTint: SIMD3<Float> { tone == .warm ? warmColor : tone.linear }
     /// Modus der Pipette (Farbbereich der Maske, Kurvenpunkt oder Weißabgleich).
     public var pipetteMode = PipetteMode.hue
     /// Pipette setzt einen Kurvenpunkt statt des Farbbereichs der Maske.
@@ -333,89 +338,89 @@ public final class CanvasEditor {
         guard var a = adjustment(at: i) else { return }
         let phase = e.phase, shift = e.modifiers.contains(.shift)
         let u = CGPoint(x: e.point.x / W, y: e.point.y / H)
-        let want: MaskShape = tool == .linear ? .linear : .radial
         if phase == .began {
-            doc.checkpoint()
-            let handle = grabbed
-            let orig = a
-            if a.kind == .glow {
-                switch handle {
-                case .center: dragMode = .moveCenter(u, a)
-                case .radiusX, .radiusY: dragMode = .resize(.radiusX)
-                default: dragMode = .newShape(u, orig); a.glow.centerX = u.x; a.glow.centerY = u.y
-                }
-            } else if a.mask.shape != want || handle == nil {
-                a.mask.shape = want
-                dragMode = .newShape(u, orig)
-                if want == .linear { a.mask.startX = u.x; a.mask.startY = u.y; a.mask.endX = u.x; a.mask.endY = u.y }
-                else {
-                    // Neu aufgezogen wird achsparallel, sonst passt die Ellipse nicht zur Mausbewegung.
-                    a.mask.centerX = u.x; a.mask.centerY = u.y; a.mask.radiusX = 0.01; a.mask.radiusY = 0.01; a.mask.angle = 0
-                }
-            } else {
-                switch handle! {
-                case .center: dragMode = .moveCenter(u, a)
-                case .radiusX, .radiusY: dragMode = .resize(handle!)
-                case .start: dragMode = .moveStart
-                case .end: dragMode = .moveEnd
-                case .line: dragMode = .moveLine(u, a)
-                case .rotate: dragMode = .rotate(ellipsePolar(u, a.mask, W, H).angle, a)
-                case .feather: dragMode = .feather(ellipsePolar(u, a.mask, W, H).k, a)
-                }
-            }
+            beginShapeDrag(&a, at: u, W, H)
             live = a
             requestRender()
             return
         }
         guard let mode = dragMode else { return }
+        // Nur geklickt, nicht gezogen: Form bleibt, wie sie war.
+        if case .newShape(let s, let orig) = mode, phase == .ended, hypot((u.x - s.x) * W, (u.y - s.y) * H) < max(6, W * 0.003) {
+            discardClick(on: a.id, at: i, restoring: orig)
+            return
+        }
+        applyDrag(mode, to: &a, u, shift: shift, W, H)
+        if phase == .ended {
+            dragMode = nil
+            live = nil
+            grabbed = nil
+            createdLayer = nil
+            doc.project?[edits: scope][i] = a   // rendert über die Beobachtung des Projekts
+        } else {
+            live = a
+            requestRender()
+        }
+    }
+
+    /// Entscheidet beim Aufsetzen anhand des gegriffenen Anfassers, was das Ziehen bewirkt.
+    private func beginShapeDrag(_ a: inout Adjustment, at u: CGPoint, _ W: Double, _ H: Double) {
+        let want: MaskShape = tool == .linear ? .linear : .radial
+        doc.checkpoint()
+        let handle = grabbed
+        let orig = a
+        if a.kind == .glow {
+            switch handle {
+            case .center: dragMode = .moveCenter(u, a)
+            case .radiusX, .radiusY: dragMode = .resize(.radiusX)
+            default: dragMode = .newShape(u, orig); a.glow.centerX = u.x; a.glow.centerY = u.y
+            }
+        } else if a.mask.shape != want || handle == nil {
+            a.mask.shape = want
+            dragMode = .newShape(u, orig)
+            if want == .linear { a.mask.startX = u.x; a.mask.startY = u.y; a.mask.endX = u.x; a.mask.endY = u.y }
+            else {
+                // Neu aufgezogen wird achsparallel, sonst passt die Ellipse nicht zur Mausbewegung.
+                a.mask.centerX = u.x; a.mask.centerY = u.y; a.mask.radiusX = 0.01; a.mask.radiusY = 0.01; a.mask.angle = 0
+            }
+        } else {
+            switch handle! {
+            case .center: dragMode = .moveCenter(u, a)
+            case .radiusX, .radiusY: dragMode = .resize(handle!)
+            case .start: dragMode = .moveStart
+            case .end: dragMode = .moveEnd
+            case .line: dragMode = .moveLine(u, a)
+            case .rotate: dragMode = .rotate(ellipsePolar(u, a.mask, W, H).angle, a)
+            case .feather: dragMode = .feather(ellipsePolar(u, a.mask, W, H).k, a)
+            }
+        }
+    }
+
+    /// Ein Klick ohne Ziehen nimmt zurück, was das Aufsetzen verändert hat.
+    private func discardClick(on layer: UUID, at i: Int, restoring orig: Adjustment) {
+        dragMode = nil; live = nil; grabbed = nil
+        if createdLayer == layer {
+            // Ebene entstand erst durch diesen Klick: wieder weg.
+            doc.project?[edits: scope].remove(at: i)
+            layers.selected = nil
+        } else if orig != doc.project?[edits: scope][i] {
+            doc.project?[edits: scope][i] = orig
+        } else {
+            requestRender()
+        }
+        createdLayer = nil
+    }
+
+    private func applyDrag(_ mode: DragMode, to a: inout Adjustment, _ u: CGPoint, shift: Bool, _ W: Double, _ H: Double) {
         switch mode {
         case .moveCenter(let start, let orig):
             let dx = u.x - start.x, dy = u.y - start.y
             if a.kind == .glow { a.glow.centerX = orig.glow.centerX + dx; a.glow.centerY = orig.glow.centerY + dy }
             else { a.mask.centerX = orig.mask.centerX + dx; a.mask.centerY = orig.mask.centerY + dy }
         case .resize(let h):
-            // Abstand zur Mitte entlang der gedrehten Achse, in Bildbreiten.
-            let cx = a.kind == .glow ? a.glow.centerX : a.mask.centerX, cy = a.kind == .glow ? a.glow.centerY : a.mask.centerY
-            let dx = u.x - cx, dy = (u.y - cy) * H / W
-            if a.kind == .glow {
-                a.glow.size = max(hypot(dx, dy), 0.005)
-            } else {
-                let ang = a.mask.angle * .pi / 180
-                let ex = abs(cos(ang) * dx + sin(ang) * dy), ey = abs(-sin(ang) * dx + cos(ang) * dy)
-                if shift {
-                    let r = max(h == .radiusX ? ex : ey, 0.01); a.mask.radiusX = r; a.mask.radiusY = r
-                } else if h == .radiusX { a.mask.radiusX = max(ex, 0.01) } else { a.mask.radiusY = max(ey, 0.01) }
-            }
-        case .newShape(let s, let orig):
-            // Nur geklickt, nicht gezogen: Form bleibt, wie sie war.
-            if phase == .ended, hypot((u.x - s.x) * W, (u.y - s.y) * H) < max(6, W * 0.003) {
-                dragMode = nil; live = nil; grabbed = nil
-                if createdLayer == a.id {
-                    // Ebene entstand erst durch diesen Klick: wieder weg.
-                    doc.project?[edits: scope].remove(at: i)
-                    layers.selected = nil
-                } else if orig != doc.project?[edits: scope][i] {
-                    doc.project?[edits: scope][i] = orig
-                } else {
-                    requestRender()
-                }
-                createdLayer = nil
-                return
-            }
-            let dxw = abs(u.x - s.x), dyw = abs(u.y - s.y) * H / W   // in Bildbreiten
-            if a.kind == .glow {
-                let r = hypot(dxw, dyw)
-                if r > 0.005 { a.glow.size = r }
-            } else if a.mask.shape == .radial {
-                a.mask.centerX = s.x; a.mask.centerY = s.y
-                if shift {
-                    let r = max(hypot(dxw, dyw), 0.01); a.mask.radiusX = r; a.mask.radiusY = r
-                } else {
-                    a.mask.radiusX = max(dxw, 0.01); a.mask.radiusY = max(dyw, 0.01)
-                }
-            } else {
-                a.mask.endX = u.x; a.mask.endY = u.y
-            }
+            resize(&a, h, to: u, shift: shift, W, H)
+        case .newShape(let s, _):
+            drawNewShape(&a, from: s, to: u, shift: shift, W, H)
         case .rotate(let start, let orig):
             var deg = orig.mask.angle + (ellipsePolar(u, orig.mask, W, H).angle - start) * 180 / .pi
             if shift { deg = (deg / 15).rounded() * 15 }
@@ -432,15 +437,38 @@ public final class CanvasEditor {
             a.mask.startX = orig.mask.startX + dx; a.mask.startY = orig.mask.startY + dy
             a.mask.endX = orig.mask.endX + dx; a.mask.endY = orig.mask.endY + dy
         }
-        if phase == .ended {
-            dragMode = nil
-            live = nil
-            grabbed = nil
-            createdLayer = nil
-            doc.project?[edits: scope][i] = a   // rendert über die Beobachtung des Projekts
+    }
+
+    /// Radius am Anfasser: Abstand zur Mitte entlang der gedrehten Achse, in Bildbreiten.
+    private func resize(_ a: inout Adjustment, _ h: ShapeHandle, to u: CGPoint, shift: Bool, _ W: Double, _ H: Double) {
+        let cx = a.kind == .glow ? a.glow.centerX : a.mask.centerX, cy = a.kind == .glow ? a.glow.centerY : a.mask.centerY
+        let dx = u.x - cx, dy = (u.y - cy) * H / W
+        if a.kind == .glow {
+            a.glow.size = max(hypot(dx, dy), 0.005)
         } else {
-            live = a
-            requestRender()
+            let ang = a.mask.angle * .pi / 180
+            let ex = abs(cos(ang) * dx + sin(ang) * dy), ey = abs(-sin(ang) * dx + cos(ang) * dy)
+            if shift {
+                let r = max(h == .radiusX ? ex : ey, 0.01); a.mask.radiusX = r; a.mask.radiusY = r
+            } else if h == .radiusX { a.mask.radiusX = max(ex, 0.01) } else { a.mask.radiusY = max(ey, 0.01) }
+        }
+    }
+
+    /// Neu aufziehen: vom Aufsetzpunkt `s` bis zur Maus.
+    private func drawNewShape(_ a: inout Adjustment, from s: CGPoint, to u: CGPoint, shift: Bool, _ W: Double, _ H: Double) {
+        let dxw = abs(u.x - s.x), dyw = abs(u.y - s.y) * H / W   // in Bildbreiten
+        if a.kind == .glow {
+            let r = hypot(dxw, dyw)
+            if r > 0.005 { a.glow.size = r }
+        } else if a.mask.shape == .radial {
+            a.mask.centerX = s.x; a.mask.centerY = s.y
+            if shift {
+                let r = max(hypot(dxw, dyw), 0.01); a.mask.radiusX = r; a.mask.radiusY = r
+            } else {
+                a.mask.radiusX = max(dxw, 0.01); a.mask.radiusY = max(dyw, 0.01)
+            }
+        } else {
+            a.mask.endX = u.x; a.mask.endY = u.y
         }
     }
 
@@ -503,7 +531,7 @@ public final class CanvasEditor {
 
     private func dab(_ pts: [CGPoint], _ a: Adjustment) {
         if a.kind.hasPaint {
-            doc.light.paintColor(a.id, points: pts, brush: brush, color: tone.linear, erase: tool == .erase)
+            doc.light.paintColor(a.id, points: pts, brush: brush, color: paintTint, erase: tool == .erase)
         } else {
             var b = brush
             b.white = (tool != .erase) != a.paintMaskFlipped

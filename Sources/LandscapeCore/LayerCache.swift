@@ -42,7 +42,7 @@ extension CompositeEngine {
     /// Zustand einer Ebene für den Zwischenspeicher: Einstellungen, Ausrichtung, Maskeninhalt.
     func layerState(_ l: Layer, _ p: Project) -> Int {
         var h = Hasher()
-        h.combine(try? JSONEncoder().encode(l))
+        h.combine(settings: l)
         h.combine(alignKey(l, p))
         h.combine(maskRev[l.id] ?? 0)
         h.combine(masks[l.id].map(ObjectIdentifier.init))
@@ -79,7 +79,8 @@ extension CompositeEngine {
         // 3. Darüber: zusammengefasst, wenn alle „Normal“; sonst einzeln
         let above = Array(p.layers.indices.dropFirst(k + 1)).filter { p.layers[$0].visible }
         if !above.isEmpty {
-            if above.allSatisfy({ p.layers[$0].blend == .normal }) {
+            // Zusammenfassen geht nur, solange keine Ebene vom Bild darunter abhängt.
+            if above.allSatisfy({ p.layers[$0].blend == .normal && !p.layers[$0].dependsOnBelow }) {
                 let sk = key((k + 1)..<p.layers.count)
                 let S: MTLTexture
                 if let c = suffixCache, c.key == sk {

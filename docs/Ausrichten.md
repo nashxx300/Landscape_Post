@@ -1,7 +1,7 @@
 # Konzept: Ausrichten sichtbar und steuerbar machen
 
 Konzept hinter der Ansicht *Ausrichten* (Station Kombinieren, Taste A). Gebaut sind die Ansicht mit Bewertung, die
-Restfehler-Karte, die manuelle Lage mit Anfassern und das Setzen von Passpunkten. Noch offen ist die eigene Automatik
+Restfehler-Karte, die manuelle Lage mit Anfassern, das Setzen von Passpunkten und das Verformen von Hand. Noch offen ist die eigene Automatik
 mit sichtbaren Passpunkten; bis dahin richtet Apple Vision aus.
 
 Ziel: Man sieht, welche Bilder womit ausgerichtet werden, beurteilt das Ergebnis in einer Vorschau und kann je
@@ -114,7 +114,7 @@ Restversatz je Ebene in Pixeln der vollen Auflösung: Blockvergleich auf einem G
 **Kantenbildern** (Belichtung und Unschärfe spielen keine Rolle, weiche Verläufe wie Bokeh liefern keine
 Scheintreffer), fein bei 2048 px und grob bei 512 px für große Versätze. Angezeigt: Median und 90-%-Wert; Ampel
 grün ≤ 1,5 px, gelb ≤ 4 px, sonst rot; unter 4 messbaren Zellen grau. Gemessen 25.10.: Stativreihen grün
-(0 px), Session_Test 3 rot (Horizont ≈ 180–260 px), Libelle rot (Insekt und Blatt bewegt). Wird nach jeder
+(0 px), eine Reihe aus der Hand rot (Horizont ≈ 180–260 px), Libelle rot (Insekt und Blatt bewegt). Wird nach jeder
 Änderung der Lage im Hintergrund neu berechnet (≈ 0,4–0,9 s je Ebene). Die heutige Zahl aus *Lokal ausrichten* misst Helligkeit
 und ist bei Belichtungsreihen unbrauchbar (Test: 69 %).
 

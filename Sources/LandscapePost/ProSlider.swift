@@ -244,3 +244,27 @@ enum SliderGradient {
         }
     }
 }
+
+/// Regler mit fertig formatiertem Wert (Prozent, Pixel, logarithmische Größe …), siehe `ProSlider`.
+struct LabeledSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let text: String
+    var gradient: [Color]?
+    var typed: ((Double) -> Double)?
+    var reset: (() -> Void)?
+    var onBegin: (() -> Void)?
+    var help: String?
+
+    init(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, text: String, gradient: [Color]? = nil,
+         typed: ((Double) -> Double)? = nil, reset: (() -> Void)? = nil, onBegin: (() -> Void)? = nil, help: String? = nil) {
+        self.title = title; self._value = value; self.range = range; self.text = text; self.gradient = gradient
+        self.typed = typed; self.reset = reset; self.onBegin = onBegin; self.help = help
+    }
+
+    var body: some View {
+        ProSlider(title: title, value: $value, range: range, text: text, gradient: gradient,
+                  typed: typed, reset: reset, autoReset: false, onEditing: { if $0 { onBegin?() } }, help: help)
+    }
+}

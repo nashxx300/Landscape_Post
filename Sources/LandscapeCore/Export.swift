@@ -59,21 +59,32 @@ extension CompositeEngine {
             validCache = (key, grid)
             return grid
         }
-        let mats = p.layers.enumerated().filter { $0.offset == 0 || $0.element.visible }
-            .flatMap { coverageMatrices($0.element, isBase: $0.offset == 0) }
+        let layers = p.layers.enumerated().filter { $0.offset == 0 || $0.element.visible }
         var h = Hasher()
         h.combine(n)
-        for m in mats { for c in [m.columns.0, m.columns.1, m.columns.2] { h.combine(c.x); h.combine(c.y); h.combine(c.z) } }
+        for (k, l) in layers {
+            for m in coverageMatrices(l, isBase: k == 0) { for c in [m.columns.0, m.columns.1, m.columns.2] { h.combine(c.x); h.combine(c.y); h.combine(c.z) } }
+            // Von Hand verformte Ebenen: Gitter und Automatik bestimmen mit, was abgedeckt ist.
+            if k > 0, l.hasMesh, let w = l.meshWarp {
+                h.combine(w.cols); h.combine(w.dx); h.combine(w.dy); h.combine(l.localWarp?.dx); h.combine(l.localWarp?.dy)
+            }
+        }
         let key = h.finalize()
         if let c = validCache, c.key == key { return c.grid }
+        // Ohne Gitter zählt wie bisher nur die Matrix (auch bei „Lokal ausrichten“).
+        let parts = layers.map { k, l in (mats: coverageMatrices(l, isBase: k == 0), field: k > 0 && l.hasMesh ? l.effectiveWarp : nil) }
         var valid = [Bool](repeating: true, count: n * n)
         for j in 0..<n {
             for i in 0..<n {
-                let q = SIMD3(Float(i) / Float(n - 1), Float(j) / Float(n - 1), 1)
-                for m in mats {
-                    let r = m * q
-                    let x = r.x / r.z, y = r.y / r.z
-                    if x < 0.002 || y < 0.002 || x > 0.998 || y > 0.998 { valid[j * n + i] = false; break }
+                let uv = SIMD2(Double(i) / Double(n - 1), Double(j) / Double(n - 1))
+                for part in parts where valid[j * n + i] {
+                    let d = part.field?.sample(uv) ?? .zero
+                    let q = SIMD3(Float(uv.x + d.x), Float(uv.y + d.y), 1)
+                    for m in part.mats {
+                        let r = m * q
+                        let x = r.x / r.z, y = r.y / r.z
+                        if x < 0.002 || y < 0.002 || x > 0.998 || y > 0.998 { valid[j * n + i] = false; break }
+                    }
                 }
             }
         }
@@ -264,22 +275,20 @@ public enum OutputSharpening: String, CaseIterable, Identifiable, Codable, Senda
 }
 
 public enum ExportColorSpace: String, CaseIterable, Identifiable, Codable, Sendable {
-    case displayP3, sRGB
-    /// Gespeicherter Wert bleibt, damit vorhandene Rezepte lesbar sind.
-    case printRGB = "adobeRGB"
+    case displayP3, sRGB, adobeRGB
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .displayP3: tr("Display P3")
         case .sRGB: tr("sRGB (Web)")
-        case .printRGB: tr("RGB-Druckfarbraum")
+        case .adobeRGB: tr("Adobe RGB (Druck)")
         }
     }
     var cgSpace: CGColorSpace {
         switch self {
         case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)!
         case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)!
-        case .printRGB: CGColorSpace(name: CGColorSpace.adobeRGB1998)!
+        case .adobeRGB: CGColorSpace(name: CGColorSpace.adobeRGB1998)!
         }
     }
 }

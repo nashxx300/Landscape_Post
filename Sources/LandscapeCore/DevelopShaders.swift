@@ -10,7 +10,7 @@ struct DevParams {
     float exposure, contrast, highlights, shadows;
     float whites, blacks, clarity, dehaze;
     float vibrance, saturation, sharpenAmount, sharpenRadius;
-    float sharpenDetail, sharpenMasking, vignette, pad0;
+    float sharpenDetail, sharpenMasking, vignette, shadowsByBlack;
     float4 hue[2];
     float4 sat[2];
     float4 lum[2];

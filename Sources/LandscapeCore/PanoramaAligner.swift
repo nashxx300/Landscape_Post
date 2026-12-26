@@ -202,6 +202,19 @@ public enum PanoramaAligner {
         return simd_float3x3(simd_quatf(ix: Float(q.imag.x), iy: Float(q.imag.y), iz: Float(q.imag.z), r: Float(q.real)).normalized)
     }
 
+    /// Zufallszahlen, die sich wiederholen lassen (SplitMix64).
+    struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
     /// RANSAC: Drehung b → a. Liefert Drehung, Zahl der Treffer und mittleren Fehler (Pixel).
     static func ransacRotation(_ pa: [SIMD2<Float>], _ pb: [SIMD2<Float>], size: (Int, Int), f: Float,
                                tolPx: Float = 3.0) -> (simd_float3x3, Int, Float)? {
@@ -209,7 +222,8 @@ public enum PanoramaAligner {
         let ra = pa.map { ray($0.x, $0.y, size.0, size.1, f) }, rb = pb.map { ray($0.x, $0.y, size.0, size.1, f) }
         let tol = cos(tolPx / f)
         var best: (simd_float3x3, [Int])?
-        var rng = SystemRandomNumberGenerator()
+        // Fester Startwert: Dieselbe Reihe ergibt bei jedem Aufbau dasselbe Panorama.
+        var rng = SeededGenerator(state: 1)
         for _ in 0..<400 {
             let i = Int.random(in: 0..<ra.count, using: &rng), j = Int.random(in: 0..<ra.count, using: &rng)
             guard i != j, let R = rotation2(ra[i], ra[j], rb[i], rb[j]) else { continue }

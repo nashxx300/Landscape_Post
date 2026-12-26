@@ -32,7 +32,7 @@ final class ExportModel {
             base = (key, clipping, r)
             output = r
         } catch {
-            message = "\(error)"
+            message = error.localizedDescription
         }
     }
 
@@ -146,6 +146,29 @@ final class ExportModel {
 
     // MARK: Exportieren
 
+    /// Eine zu schreibende Datei: welches Bild, mit welchem Rezept, wohin.
+    private struct Job {
+        var item: Int
+        var recipe: ExportRecipe
+        var url: URL
+    }
+
+    /// Stand beim Start, zu dem die Abschlussmeldung gehört.
+    private struct Run {
+        var images: Int
+        var jobs: [Job]
+        var state: ExportResult
+        var includesOpen: Bool
+        var reveal: Bool
+    }
+
+    /// Was beim Rechnen und Schreiben herausgekommen ist.
+    private struct Outcome {
+        var done: [URL] = []
+        var failed: [String] = []
+        var stopped = false
+    }
+
     /// `toOutput`: ohne Dialog mit allen angehakten Rezepten in den Ausgabe-Ordner der Session
     /// (`Output/{Unterordner}/{Rezept-Ordner}/{Name}`); sonst das gewählte Rezept über den Sichern-Dialog
     /// (bei mehreren Bildern: Ordner wählen). Jedes Bild wird einmal gerechnet und je Rezept geschrieben.
@@ -153,130 +176,189 @@ final class ExportModel {
         guard !isExporting else { return }
         let items = items(app)
         guard !items.isEmpty else { return }
-        var jobs: [(item: Int, recipe: ExportRecipe, url: URL)] = []
-        // Ziele, die schon vergeben sind: dieselbe Datei nicht zweimal schreiben.
-        func claim(_ u: URL) -> URL {
-            var c = u, i = 2
-            while jobs.contains(where: { $0.url == c }) {
-                c = Session.unique(u.deletingLastPathComponent()
-                    .appendingPathComponent(u.deletingPathExtension().lastPathComponent + "_\(i)." + u.pathExtension))
-                i += 1
-            }
-            return c
-        }
+        // Originalaufnahmen dürfen nie das Ziel sein, auch nicht über „Ersetzen?“ im Dialog.
+        let frames = items.flatMap { $0.project.frames } + (app.project?.frames ?? [])
+        let protection = ExportTarget(originals: frames.map(\.url), session: app.session)
+        let planned: [Job]?
         if toOutput, let s = app.session {
-            let now = Date()
-            for (k, it) in items.enumerated() {
-                for r in outputRecipes {
-                    var u = s.outputURL(project: it.project.name, format: r.format.title, ext: r.format.fileExtension,
-                                        recipe: r.name, recipeFolder: r.folder, date: now)
-                    // Zwei Rezepte mit gleichem Ziel: an den Namen das Rezept hängen.
-                    if jobs.contains(where: { $0.item == k && $0.url == u }) {
-                        let base = u.deletingPathExtension().lastPathComponent + "_" + NameTemplate.safe(r.name)
-                        u = Session.unique(u.deletingLastPathComponent().appendingPathComponent(base + "." + r.format.fileExtension))
-                    }
-                    jobs.append((k, r, claim(u)))
-                }
-            }
-            do {
-                for j in jobs {
-                    try FileManager.default.createDirectory(at: j.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                }
-            } catch {
-                message = "\(error.localizedDescription)"
-                return
-            }
+            planned = outputJobs(items, s)
         } else {
-            let r = recipe
-            let start = app.session?.outputDirectory(project: items[0].project.name)
-                ?? app.projectURL?.deletingLastPathComponent() ?? items[0].project.frames.first?.url.deletingLastPathComponent()
-            if items.count == 1 {
-                let panel = NSSavePanel()
-                panel.allowedContentTypes = [UTType(filenameExtension: r.format.fileExtension) ?? .image]
-                panel.nameFieldStringValue = items[0].project.name + "." + r.format.fileExtension
-                panel.directoryURL = start
-                guard panel.runModal() == .OK, let u = panel.url else { return }
-                jobs = [(0, r, u)]
-            } else {
-                let panel = NSOpenPanel()
-                panel.canChooseDirectories = true
-                panel.canChooseFiles = false
-                panel.canCreateDirectories = true
-                panel.prompt = tr("Exportieren")
-                panel.message = tr("Ordner für \(items.count) Bilder (\(r.name))")
-                panel.directoryURL = start
-                guard panel.runModal() == .OK, let dir = panel.url else { return }
-                for (k, it) in items.enumerated() {
-                    let u = dir.appendingPathComponent(NameTemplate.safe(it.project.name) + "." + r.format.fileExtension)
-                    jobs.append((k, r, claim(Session.unique(u))))
+            planned = chosenJobs(items, app, protection)
+        }
+        guard let jobs = planned else { return }
+        start(items, jobs, protection, app)
+    }
+
+    /// Ziele, die schon vergeben sind: dieselbe Datei nicht zweimal schreiben.
+    private func claim(_ u: URL, taken jobs: [Job]) -> URL {
+        var c = u, i = 2
+        while jobs.contains(where: { $0.url == c }) {
+            c = Session.unique(u.deletingLastPathComponent()
+                .appendingPathComponent(u.deletingPathExtension().lastPathComponent + "_\(i)." + u.pathExtension))
+            i += 1
+        }
+        return c
+    }
+
+    /// Ziele im Ausgabe-Ordner der Session samt Ordnern; nil, wenn sich ein Ordner nicht anlegen lässt.
+    private func outputJobs(_ items: [Item], _ s: Session) -> [Job]? {
+        var jobs: [Job] = []
+        let now = Date()
+        for (k, it) in items.enumerated() {
+            for r in outputRecipes {
+                var u = s.outputURL(project: it.project.name, format: r.format.title, ext: r.format.fileExtension,
+                                    recipe: r.name, recipeFolder: r.folder, date: now)
+                // Zwei Rezepte mit gleichem Ziel: an den Namen das Rezept hängen.
+                if jobs.contains(where: { $0.item == k && $0.url == u }) {
+                    let base = u.deletingPathExtension().lastPathComponent + "_" + NameTemplate.safe(r.name)
+                    u = Session.unique(u.deletingLastPathComponent().appendingPathComponent(base + "." + r.format.fileExtension))
                 }
+                jobs.append(Job(item: k, recipe: r, url: claim(u, taken: jobs)))
             }
         }
+        do {
+            for j in jobs {
+                try FileManager.default.createDirectory(at: j.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+        return jobs
+    }
+
+    /// Ziele aus dem Dialog (eine Datei oder ein Ordner); nil bei Abbruch.
+    private func chosenJobs(_ items: [Item], _ app: AppModel, _ protection: ExportTarget) -> [Job]? {
+        let r = recipe
+        let start = app.session?.outputDirectory(project: items[0].project.name)
+            ?? app.projectURL?.deletingLastPathComponent() ?? items[0].project.frames.first?.url.deletingLastPathComponent()
+        if items.count == 1 {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [UTType(filenameExtension: r.format.fileExtension) ?? .image]
+            panel.nameFieldStringValue = items[0].project.name + "." + r.format.fileExtension
+            panel.directoryURL = start
+            // `delegate` ist weak: bis der Dialog zu ist festhalten.
+            let check = ExportPanelCheck(target: protection)
+            panel.delegate = check
+            let response = withExtendedLifetime(check) { panel.runModal() }
+            guard response == .OK, let u = panel.url else { return nil }
+            return [Job(item: 0, recipe: r, url: u)]
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = tr("Exportieren")
+        panel.message = tr("Ordner für \(items.count) Bilder (\(r.name))")
+        panel.directoryURL = start
+        guard panel.runModal() == .OK, let dir = panel.url else { return nil }
+        var jobs: [Job] = []
+        for (k, it) in items.enumerated() {
+            let u = dir.appendingPathComponent(NameTemplate.safe(it.project.name) + "." + r.format.fileExtension)
+            jobs.append(Job(item: k, recipe: r, url: claim(Session.unique(u), taken: jobs)))
+        }
+        return jobs
+    }
+
+    /// Anzeige zurücksetzen und im Hintergrund rechnen und schreiben.
+    private func start(_ items: [Item], _ jobs: [Job], _ protection: ExportTarget, _ app: AppModel) {
+        let state = ExportResult(files: [], variant: app.projectURL, project: app.project,
+                                 extras: app.exportExtras.map(\.url))
+        let includesOpen = app.exportOpen && app.project.map { !$0.layers.isEmpty } == true
+        app.exportResult = nil
         isExporting = true
         cancelRequested = false
         written = []
         message = tr("Exportiere in voller Auflösung …")
-        let reveal = book.revealAfterExport
+        let run = Run(images: items.count, jobs: jobs, state: state, includesOpen: includesOpen, reveal: book.revealAfterExport)
         Task.detached(priority: .userInitiated) {
             let t0 = Date()
-            var done: [URL] = []
-            var failed: [String] = []
-            var stopped = false
-            for (k, it) in items.enumerated() {
-                if await MainActor.run(body: { self.cancelRequested }) { stopped = true; break }
-                let p = it.project
-                let pre = items.count > 1 ? tr("Bild \(k + 1)/\(items.count) · \(p.name): ") : ""
-                do {
-                    let engine = CompositeEngine(workSide: nil)
-                    var masks = it.masks ?? [:]
-                    engine.setCutouts(it.cutouts)
-                    if let pkg = it.package {
-                        engine.loadMasks(p, from: pkg)
-                        masks = engine.withLock { engine.masks }
-                        it.light.skyMaskOverride = engine.compositeSkyMask(p)
-                    }
-                    var tex = try engine.renderFull(p, masks: masks) { line in Task { @MainActor in self.message = pre + line } }
-                    if !p.lightStack.isEmpty {
-                        await MainActor.run { self.message = pre + tr("Licht & Farbe in voller Auflösung …") }
-                        it.light.fullScale = 1
-                        tex = try it.light.apply(tex, p.lightStack)
-                    }
-                    let mine = jobs.filter { $0.item == k }
-                    for (n, j) in mine.enumerated() {
-                        if mine.count > 1 {
-                            await MainActor.run { self.message = pre + tr("Schreibe \(j.recipe.name) (\(n + 1)/\(mine.count)) …") }
-                        }
-                        var opts = j.recipe.options
-                        opts.metadata = it.meta
-                        opts.created = it.created
-                        try MetalContext.shared.export(tex, crop: p.crop, options: opts, to: j.url)
-                        done.append(j.url)
-                    }
-                } catch {
-                    failed.append("\(p.name) (\(error.localizedDescription))")
-                    // Ein einzelnes Bild: wie bisher abbrechen; mehrere: mit dem nächsten weitermachen.
-                    if items.count == 1 { break }
-                }
-            }
+            let outcome = await self.writeAll(items, jobs, protection)
             let secs = Date().timeIntervalSince(t0)
-            let files = done, errors = failed, cancelled = stopped
-            await MainActor.run {
-                let failed = errors, stopped = cancelled
-                var msg: String
-                if items.count == 1, let f = failed.first {
-                    msg = tr("Export fehlgeschlagen: \(f)")
-                } else if files.count == 1 {
-                    msg = String(format: tr("Exportiert: %@ (%.1f s)"), files[0].lastPathComponent, secs)
-                } else {
-                    let images = items.count > 1 ? tr(" aus \(items.count - failed.count) Bildern") : ""
-                    msg = String(format: tr("%d Dateien%@ exportiert (%.1f s)"), files.count, images, secs)
-                }
-                if stopped { msg += tr(" · abgebrochen") }
-                if items.count > 1, !failed.isEmpty { msg += tr(" · fehlgeschlagen: ") + failed.joined(separator: ", ") }
-                self.message = msg
-                self.finish(app, files, reveal: reveal && failed.isEmpty)
+            await MainActor.run { self.report(outcome, of: run, seconds: secs, app) }
+        }
+    }
+
+    /// Bild für Bild; Abbrechen wirkt vor dem nächsten Bild.
+    private nonisolated func writeAll(_ items: [Item], _ jobs: [Job], _ protection: ExportTarget) async -> Outcome {
+        var out = Outcome()
+        for (k, it) in items.enumerated() {
+            if await MainActor.run(body: { self.cancelRequested }) { out.stopped = true; break }
+            let p = it.project
+            let pre = items.count > 1 ? tr("Bild \(k + 1)/\(items.count) · \(p.name): ") : ""
+            do {
+                try await write(it, jobs.filter { $0.item == k }, protection, prefix: pre, done: &out.done)
+            } catch {
+                out.failed.append("\(p.name) (\(error.localizedDescription))")
+                // Ein einzelnes Bild: wie bisher abbrechen; mehrere: mit dem nächsten weitermachen.
+                if items.count == 1 { break }
             }
         }
+        return out
+    }
+
+    /// Ein Bild in voller Auflösung rechnen und je Rezept schreiben; `done` behält auch bei einem Fehler das Geschriebene.
+    private nonisolated func write(_ it: Item, _ mine: [Job], _ protection: ExportTarget, prefix pre: String,
+                                   done: inout [URL]) async throws {
+        let p = it.project
+        let engine = CompositeEngine(workSide: nil)
+        var masks = it.masks ?? [:]
+        engine.setCutouts(it.cutouts)
+        if let pkg = it.package {
+            engine.loadMasks(p, from: pkg)
+            masks = engine.withLock { engine.masks }
+            it.light.skyMaskOverride = engine.compositeSkyMask(p)
+        }
+        var tex = try engine.renderFull(p, masks: masks) { line in Task { @MainActor in self.message = pre + line } }
+        if !p.lightStack.isEmpty {
+            await MainActor.run { self.message = pre + tr("Licht & Farbe in voller Auflösung …") }
+            it.light.fullScale = 1
+            tex = try it.light.apply(tex, p.lightStack)
+        }
+        for (n, j) in mine.enumerated() {
+            if mine.count > 1 {
+                await MainActor.run { self.message = pre + tr("Schreibe \(j.recipe.name) (\(n + 1)/\(mine.count)) …") }
+            }
+            var opts = j.recipe.options
+            opts.metadata = it.meta
+            opts.created = it.created
+            // Noch einmal direkt vor dem Schreiben (alle Wege, auch ohne Dialog).
+            try protection.check(j.url)
+            try MetalContext.shared.export(tex, crop: p.crop, options: opts, to: j.url)
+            done.append(j.url)
+        }
+    }
+
+    /// Abschlussmeldung, Ergebnis merken und „exportiert“-Stand setzen.
+    private func report(_ outcome: Outcome, of run: Run, seconds: Double, _ app: AppModel) {
+        let files = outcome.done, failed = outcome.failed, stopped = outcome.stopped
+        message = Self.summary(outcome, images: run.images, seconds: seconds)
+        if failed.isEmpty, !stopped, !files.isEmpty {
+            var result = run.state
+            result.files = files
+            app.exportResult = result
+        }
+        // Die offene Variante gilt als exportiert, wenn alle ihre Dateien geschrieben sind.
+        if run.includesOpen, let u = run.state.variant, run.jobs.filter({ $0.item == 0 }).allSatisfy({ files.contains($0.url) }) {
+            app.exportedStates[u.standardizedFileURL] = run.state.project
+        }
+        finish(app, files, reveal: run.reveal && failed.isEmpty)
+    }
+
+    private static func summary(_ outcome: Outcome, images count: Int, seconds secs: Double) -> String {
+        let files = outcome.done, failed = outcome.failed
+        var msg: String
+        if count == 1, let f = failed.first {
+            msg = tr("Export fehlgeschlagen: \(f)")
+        } else if files.count == 1 {
+            msg = String(format: tr("Exportiert: %@ (%.1f s)"), files[0].lastPathComponent, secs)
+        } else {
+            let images = count > 1 ? tr(" aus \(count - failed.count) Bildern") : ""
+            msg = String(format: tr("%d Dateien%@ exportiert (%.1f s)"), files.count, images, secs)
+        }
+        if outcome.stopped { msg += tr(" · abgebrochen") }
+        if count > 1, !failed.isEmpty { msg += tr(" · fehlgeschlagen: ") + failed.joined(separator: ", ") }
+        return msg
     }
 
     private func finish(_ app: AppModel, _ done: [URL], reveal: Bool) {
@@ -287,12 +369,20 @@ final class ExportModel {
     }
 }
 
+/// Lehnt im Sichern-Dialog eine Originalaufnahme als Ziel ab; der Dialog bleibt dabei offen.
+private final class ExportPanelCheck: NSObject, NSOpenSavePanelDelegate {
+    let target: ExportTarget
+    init(target: ExportTarget) { self.target = target }
+    func panel(_ sender: Any, validate url: URL) throws { try target.check(url) }
+}
+
 /// Station Export: was exportiert wird, Rezepte mit ihren Einstellungen, Ort und Name,
 /// unten fest der Export-Knopf. Der Zuschnitt kommt aus der Bearbeitung, die Vorschau zeigt ihn schon.
 struct ExportStationView: View {
     @Bindable var app: AppModel
     @State private var model = ExportModel()
     @State private var recipeTab = RecipeTab.format
+    @State private var zoom = CanvasZoom()
 
     enum RecipeTab: String, CaseIterable { case format = "Format", file = "Datei" }
 
@@ -356,7 +446,9 @@ struct ExportStationView: View {
 
     /// Leiste über dem Bild wie in den anderen Stationen.
     private var toolbar: some View {
-        ItemBar(station: .export, hidden: app.project == nil ? [.crop] : [], view: toolbarItem)
+        // Der Status gehört der offenen Variante: Ist sie nicht Teil des Exports, stehen die Punkte nicht da.
+        let hidden: Set<ToolbarItemID> = app.project == nil ? [.crop, .status] : app.exportOpen ? [] : [.status]
+        return ItemBar(station: .export, hidden: hidden, view: toolbarItem)
     }
 
     @ViewBuilder
@@ -365,11 +457,12 @@ struct ExportStationView: View {
         case .crop:
             if let p = app.project {
                 IconButton(item.icon, tr("Zuschnitt in \(app.title(ExportModel.cropStation(p))) bearbeiten")) {
-                    app.station = ExportModel.cropStation(p)
-                    app.cropUI.activate(app, straighten: false)
+                    app.cropFromExport()
                 }
+                .disabled(p.layers.isEmpty)
             }
         case .clipping: IconToggle(item.icon, tr("Clipping anzeigen"), isOn: $model.clipping)
+        case .status: StatusButtons(app: app)
         case .undo: IconButton(item.icon, CommandID.undo.tooltip) { app.undo() }.disabled(!app.canUndo)
         case .redo: IconButton(item.icon, CommandID.redo.tooltip) { app.redo() }.disabled(!app.canRedo)
         default: EmptyView()
@@ -377,9 +470,23 @@ struct ExportStationView: View {
     }
 
     private var preview: some View {
+        let result = model.isExporting ? nil : app.currentExportResult
+        let noLayers = app.project?.layers.isEmpty ?? true
+        return VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                MetalImageView(texture: model.output, cropped: app.project?.crop)
-                if !model.message.isEmpty {
+                MetalImageView(texture: model.output, onKey: { app.exportOpen && app.performStatusKey($0) },
+                               cropped: app.project?.crop, zoomController: zoom)
+                if noLayers {
+                    StationEmptyState(title: tr("Noch keine Ebenen"), text: tr("Erst in „Kombinieren“ die Ebenen aufbauen.")) {
+                        Button("Ebenen jetzt aufbauen") { app.buildLayersNow() }.buttonStyle(.borderedProminent)
+                        Button("Zu Kombinieren") { app.station = .combine }
+                    }
+                }
+                if let result {
+                    summaryBlock(result)
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                } else if !model.message.isEmpty {
                     HStack {
                         if model.isExporting { ProgressView().controlSize(.small) }
                         Text(model.message).font(.caption)
@@ -392,11 +499,56 @@ struct ExportStationView: View {
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
                     .padding(8)
                 }
-                if app.project?.layers.isEmpty ?? true {
-                    Text("Erst in „Kombinieren“ die Ebenen aufbauen.").font(.title3).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
             }
+            Divider()
+            HStack(spacing: 8) {
+                ZoomControls(zoom: zoom)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(.bar)
+        }
+    }
+
+    // MARK: Abschluss
+
+    /// Nach einem erfolgreichen Export: Ergebnis und wie es weitergeht.
+    private func summaryBlock(_ r: ExportResult) -> some View {
+        let folder = Self.commonFolder(r.files)
+        let place = app.session.map { $0.store(folder) } ?? (folder.path as NSString).abbreviatingWithTildeInPath
+        let count = r.files.count == 1 ? tr("1 Datei exportiert") : tr("\(r.files.count) Dateien exportiert")
+        let done = app.editLabel == CommandID.statusDone.statusLabel
+        return VStack(spacing: 8) {
+            Label(count, systemImage: "checkmark.circle.fill").font(.headline)
+            Text(tr("Ordner: \(place)")).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+                .tip(folder.path)
+            HStack(spacing: 8) {
+                Button("Im Finder zeigen") { app.revealInFinder(r.files) }
+                if app.exportOpen, app.project != nil {
+                    Button { app.setEditLabel(CommandID.statusDone.statusLabel!) } label: {
+                        if done { Label("Als fertig markiert", systemImage: "checkmark") } else { Text("Als fertig markieren") }
+                    }
+                    // Noch einmal würde die Markierung wieder entfernen.
+                    .disabled(done)
+                }
+                Button(app.nextAfterExportTitle) { app.openNextAfterExport() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Tiefster Ordner, der alle Dateien enthält (Rezepte schreiben in eigene Unterordner).
+    static func commonFolder(_ files: [URL]) -> URL {
+        var common = files.first?.deletingLastPathComponent().pathComponents ?? ["/"]
+        for f in files.dropFirst() {
+            let c = f.deletingLastPathComponent().pathComponents
+            common = Array(common.prefix(zip(common, c).prefix { $0 == $1 }.count))
+        }
+        return URL(fileURLWithPath: NSString.path(withComponents: common), isDirectory: true)
     }
 
     // MARK: Bilder
@@ -415,11 +567,9 @@ struct ExportStationView: View {
                      }) {
             VStack(alignment: .leading, spacing: 2) {
                 if app.exportOpen, let p = app.project {
-                    imageRow(p.name, detail: cropText(p), open: true) {
-                        Button("Zuschnitt") {
-                            app.station = ExportModel.cropStation(p)
-                            app.cropUI.activate(app, straighten: false)
-                        }
+                    imageRow(p.name, detail: p.layers.isEmpty ? tr("ohne Ebenen – wird nicht exportiert") : cropText(p), open: true) {
+                        Button("Zuschnitt") { app.cropFromExport() }
+                        .disabled(p.layers.isEmpty)
                         .controlSize(.small)
                         .tip(tr("Zuschnitt in \(app.title(ExportModel.cropStation(p))) bearbeiten"))
                     }
@@ -586,7 +736,7 @@ struct ExportStationView: View {
 
     // MARK: Ort und Name
 
-    /// Ziel: Output der Session, darunter ein Unterordner pro Durchgang,
+    /// Ziel: Ausgabe-Ordner der Session, darunter ein Unterordner pro Durchgang,
     /// darunter was herauskommt: je Rezept Pixelmaß, Format und Pfad.
     private func target(_ s: Session) -> some View {
         let name = app.project?.name ?? s.name
@@ -598,10 +748,10 @@ struct ExportStationView: View {
                          IconButton("folder", tr("Ziel im Finder öffnen")) { app.openFolder(s.outputDirectory(project: name)) }
                      }) {
             Field(tr("Unterordner"), help: tr("Unterordner")) {
-                TextField("", text: folder, prompt: Text("leer = direkt in Output"))
+                TextField("", text: folder, prompt: Text("leer = direkt in Ausgabe"))
                     .textFieldStyle(.roundedBorder)
                 Menu {
-                    Button("Direkt in Output") { folder.wrappedValue = "" }
+                    Button("Direkt in Ausgabe") { folder.wrappedValue = "" }
                     let existing = s.outputSubfolders()
                     if !existing.isEmpty {
                         Section("Vorhandene Ordner") {
@@ -671,6 +821,8 @@ struct ExportStationView: View {
     private var footer: some View {
         let n = model.imageCount(app)
         let disabled = model.isExporting || n == 0
+        // Nichts zu exportieren: den Grund nennen.
+        let reason = n == 0 ? tr("Erst die Ebenen aufbauen.") : nil
         return VStack(alignment: .leading, spacing: 8) {
             Toggle("Danach im Finder zeigen", isOn: $model.book.revealAfterExport)
                 .toggleStyle(.checkbox).font(.system(size: 11.5)).controlSize(.small)
@@ -688,22 +840,22 @@ struct ExportStationView: View {
                 .controlSize(.large)
                 .disabled(disabled)
                 .shortcut(.exportNow)
-                .tip(app.session != nil ? tr("In den Ausgabe-Ordner exportieren") : tr("Exportieren …"))
-                if app.session != nil {
-                    Button { model.export(app) } label: { Image(systemName: "square.and.arrow.down") }
-                        .controlSize(.large)
-                        .disabled(disabled)
-                        .shortcut(.exportAs)
-                        .tip(tr("Exportieren unter … (\(model.recipe.name))"))
-                }
+                .tip(reason ?? (app.session != nil ? tr("In den Ausgabe-Ordner exportieren") : tr("Exportieren …")))
             }
+            if app.session != nil {
+                Button { model.export(app) } label: { Text("Exportieren unter …").frame(maxWidth: .infinity) }
+                    .disabled(disabled)
+                    .shortcut(.exportAs)
+                    .tip(reason ?? tr("Exportieren unter … (\(model.recipe.name))"))
+            }
+            if let reason { Hint(reason) }
         }
         .padding(12)
     }
 
     private func exportTitle(_ images: Int) -> String {
         let r = app.session != nil ? model.outputRecipes.count : 1
-        let what = images == 1 ? tr("Exportieren") : tr("\(images) Bilder exportieren")
+        let what = images <= 1 ? tr("Exportieren") : tr("\(images) Bilder exportieren")
         return r == 1 ? what : tr("\(what) · \(r) Rezepte")
     }
 }

@@ -229,6 +229,8 @@ public struct ImageAnalysis: Sendable {
     public var labels: [String: Float] = [:]
     /// Freigestelltes Hauptmotiv; nil, wenn keins gefunden wurde.
     public var subject: Subject?
+    /// Dunklere Farbe (unteres Viertel je Kanal, linear) des oberen Bilddrittels: bei Sternaufnahmen der Himmel.
+    public var sky: SIMD3<Float>?
 }
 
 /// Inhaltsabhängige Automatik für schnelle Bulk-Bearbeitung (Radiant- / ON1-Prinzip).
@@ -237,23 +239,39 @@ public enum AutoDevelopEngine {
     /// Analysiert eine bereits dekodierte Vorschau-Textur (linear RGBA16Float) samt EXIF und Vision-Szenenerkennung.
     public static func analyze(_ decoded: DecodedImage, info: PhotoInfo?, context: MetalContext = .shared) -> ImageAnalysis {
         let tex = decoded.texture
-        let w = tex.width, h = tex.height
-        let n = w * h
+        let m = Measurements(tally(pixels(of: tex, context: context), tex.width, tex.height))
 
-        // Textur auf shared-Speicher kopieren, um sie schnell auf der CPU auszuwerten (512 px ≈ 170k Pixel).
+        let visionLabels = classifyScene(tex, context: context)
+        let subject = findSubject(tex, context: context)
+        let scene = detectScene(labels: visionLabels, subject: subject, focalLength: info?.focalLength,
+                                iso: info?.iso, exposureTime: info?.exposureTime, p50: m.p50, p95: m.p95, p05: m.p05,
+                                satP90: m.satP90, haze: m.hazeIndex, skyContrast: m.skyContrast, warmRatio: m.warmRatio)
+
+        return ImageAnalysis(url: decoded.url, p01: m.p01, p05: m.p05, p50: m.p50, p95: m.p95, p99: m.p99,
+                             clipHigh: m.clipHigh, clipLow: m.clipLow,
+                             satP50: m.satP50, satP90: m.satP90, hazeIndex: m.hazeIndex, skyContrast: m.skyContrast,
+                             neutralRGB: m.neutralRGB, asShotTemperature: decoded.asShotTemperature,
+                             asShotTint: decoded.asShotTint, scene: scene, iso: info?.iso,
+                             exposureTime: info?.exposureTime, labels: visionLabels,
+                             subject: subject, sky: m.sky)
+    }
+
+    /// Kopiert die Textur auf shared-Speicher, um sie schnell auf der CPU auszuwerten (512 px ≈ 170k Pixel).
+    private static func pixels(of tex: MTLTexture, context: MetalContext) -> [Float16] {
+        let w = tex.width, h = tex.height
         let shared = context.makeTexture(w, h, .rgba16Float, storage: .shared)
         let cb = context.queue.makeCommandBuffer()!
-        let blit = cb.makeBlitCommandEncoder()!
-        blit.copy(from: tex, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                  sourceSize: MTLSize(width: w, height: h, depth: 1),
-                  to: shared, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
-        blit.endEncoding()
+        context.encodeCopy(cb, tex, to: shared)
         cb.commit()
         cb.waitUntilCompleted()
 
-        var buf = [Float16](repeating: 0, count: n * 4)
+        var buf = [Float16](repeating: 0, count: w * h * 4)
         shared.getBytes(&buf, bytesPerRow: w * 8, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        return buf
+    }
 
+    /// Zähler und Summen über die Stichprobe der Pixel.
+    private struct Tally {
         var lumaHist = [Int](repeating: 0, count: 256)
         var satHist = [Int](repeating: 0, count: 101)
         var darkSum = 0.0
@@ -264,10 +282,52 @@ public enum AutoDevelopEngine {
         var neutralSum = SIMD3<Double>.zero
         var neutralCount = 0
         var warmPixels = 0
-
-        let topBound = h / 3
-        let step = max(1, Int(sqrt(Double(n) / 60000.0)))
+        var skyHist = [[Int]](repeating: [Int](repeating: 0, count: 256), count: 3)
+        var skyCount = 0
         var sampled = 0
+
+        /// Zählt ein lineares Pixel; `top`: Es liegt im oberen Bilddrittel.
+        mutating func add(_ rLin: Double, _ gLin: Double, _ bLin: Double, top: Bool) {
+            let r = pow(min(rLin, 1.0), 1.0 / 2.2)
+            let g = pow(min(gLin, 1.0), 1.0 / 2.2)
+            let b = pow(min(bLin, 1.0), 1.0 / 2.2)
+
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let bin = min(255, max(0, Int((luma * 255.0).rounded())))
+            lumaHist[bin] += 1
+
+            if luma > 0.98 { clipHighCount += 1 }
+            if luma < 0.02 { clipLowCount += 1 }
+
+            let mx = max(r, max(g, b))
+            let mn = min(r, min(g, b))
+            let sat = mx > 1e-4 ? (mx - mn) / mx : 0.0
+            satHist[min(100, max(0, Int((sat * 100.0).rounded())))] += 1
+
+            darkSum += mn
+            if top {
+                topLumaSum += luma; topCount += 1
+                for (c, v) in [r, g, b].enumerated() { skyHist[c][Int((v * 255).rounded())] += 1 }
+                skyCount += 1
+            }
+            else { botLumaSum += luma; botCount += 1 }
+
+            if luma > 0.18 && luma < 0.85 && sat < 0.30 {
+                neutralSum += SIMD3(rLin, gLin, bLin)
+                neutralCount += 1
+            }
+            if r > b * 1.25 && luma > 0.25 && sat > 0.25 {
+                warmPixels += 1
+            }
+            sampled += 1
+        }
+    }
+
+    /// Wertet ein gleichmäßiges Raster von rund 60 000 Pixeln aus.
+    private static func tally(_ buf: [Float16], _ w: Int, _ h: Int) -> Tally {
+        var t = Tally()
+        let topBound = h / 3
+        let step = max(1, Int(sqrt(Double(w * h) / 60000.0)))
 
         for y in stride(from: 0, to: h, by: step) {
             for x in stride(from: 0, to: w, by: step) {
@@ -275,82 +335,61 @@ public enum AutoDevelopEngine {
                 let rLin = max(0.0, Double(buf[idx]))
                 let gLin = max(0.0, Double(buf[idx + 1]))
                 let bLin = max(0.0, Double(buf[idx + 2]))
-
-                let r = pow(min(rLin, 1.0), 1.0 / 2.2)
-                let g = pow(min(gLin, 1.0), 1.0 / 2.2)
-                let b = pow(min(bLin, 1.0), 1.0 / 2.2)
-
-                let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                let bin = min(255, max(0, Int((luma * 255.0).rounded())))
-                lumaHist[bin] += 1
-
-                if luma > 0.98 { clipHighCount += 1 }
-                if luma < 0.02 { clipLowCount += 1 }
-
-                let mx = max(r, max(g, b))
-                let mn = min(r, min(g, b))
-                let sat = mx > 1e-4 ? (mx - mn) / mx : 0.0
-                satHist[min(100, max(0, Int((sat * 100.0).rounded())))] += 1
-
-                darkSum += mn
-                if y < topBound { topLumaSum += luma; topCount += 1 }
-                else { botLumaSum += luma; botCount += 1 }
-
-                if luma > 0.18 && luma < 0.85 && sat < 0.30 {
-                    neutralSum += SIMD3(rLin, gLin, bLin)
-                    neutralCount += 1
-                }
-                if r > b * 1.25 && luma > 0.25 && sat > 0.25 {
-                    warmPixels += 1
-                }
-                sampled += 1
+                t.add(rLin, gLin, bLin, top: y < topBound)
             }
         }
+        return t
+    }
 
-        let total = max(1, sampled)
-        func percentile(_ hist: [Int], _ p: Double) -> Double {
-            let target = Int(Double(total) * p)
-            var acc = 0
-            for (i, c) in hist.enumerated() {
-                acc += c
-                if acc >= target { return Double(i) / Double(hist.count - 1) }
+    /// Kennzahlen aus der Zählung.
+    private struct Measurements {
+        let p01, p05, p50, p95, p99: Double
+        let clipHigh, clipLow: Double
+        let satP50, satP90: Double
+        let hazeIndex, skyContrast, warmRatio: Double
+        let neutralRGB, sky: SIMD3<Float>?
+
+        init(_ t: Tally) {
+            let total = max(1, t.sampled)
+            func percentile(_ hist: [Int], _ p: Double) -> Double {
+                let target = Int(Double(total) * p)
+                var acc = 0
+                for (i, c) in hist.enumerated() {
+                    acc += c
+                    if acc >= target { return Double(i) / Double(hist.count - 1) }
+                }
+                return 1.0
             }
-            return 1.0
+
+            p01 = percentile(t.lumaHist, 0.01)
+            p05 = percentile(t.lumaHist, 0.05)
+            p50 = percentile(t.lumaHist, 0.50)
+            p95 = percentile(t.lumaHist, 0.95)
+            p99 = percentile(t.lumaHist, 0.99)
+            satP50 = percentile(t.satHist, 0.50)
+            satP90 = percentile(t.satHist, 0.90)
+            clipHigh = Double(t.clipHighCount) / Double(total)
+            clipLow = Double(t.clipLowCount) / Double(total)
+            hazeIndex = min(1.0, max(0.0, (t.darkSum / Double(total) - 0.05) / 0.45))
+            let topAvg = t.topCount > 0 ? t.topLumaSum / Double(t.topCount) : p50
+            let botAvg = t.botCount > 0 ? t.botLumaSum / Double(t.botCount) : p50
+            skyContrast = topAvg / max(botAvg, 0.05)
+            warmRatio = Double(t.warmPixels) / Double(total)
+
+            neutralRGB = t.neutralCount >= 20
+                ? SIMD3<Float>(Float(t.neutralSum.x / Double(t.neutralCount)),
+                               Float(t.neutralSum.y / Double(t.neutralCount)),
+                               Float(t.neutralSum.z / Double(t.neutralCount)))
+                : nil
+
+            /// Unteres Viertel: der Himmel selbst, ohne Milchstraße, Wolken und Sterne.
+            func quartile(_ hist: [Int]) -> Float {
+                var acc = 0
+                let i = hist.firstIndex { acc += $0; return acc * 4 >= t.skyCount } ?? 0
+                return Float(pow(Double(i) / 255, 2.2))
+            }
+            sky = t.skyCount > 0 ? SIMD3(quartile(t.skyHist[0]), quartile(t.skyHist[1]), quartile(t.skyHist[2])) : nil
         }
-
-        let p01 = percentile(lumaHist, 0.01)
-        let p05 = percentile(lumaHist, 0.05)
-        let p50 = percentile(lumaHist, 0.50)
-        let p95 = percentile(lumaHist, 0.95)
-        let p99 = percentile(lumaHist, 0.99)
-        let satP50 = percentile(satHist, 0.50)
-        let satP90 = percentile(satHist, 0.90)
-        let hazeIndex = min(1.0, max(0.0, (darkSum / Double(total) - 0.05) / 0.45))
-        let topAvg = topCount > 0 ? topLumaSum / Double(topCount) : p50
-        let botAvg = botCount > 0 ? botLumaSum / Double(botCount) : p50
-        let skyContrast = topAvg / max(botAvg, 0.05)
-        let warmRatio = Double(warmPixels) / Double(total)
-
-        let neutralRGB: SIMD3<Float>? = neutralCount >= 20
-            ? SIMD3<Float>(Float(neutralSum.x / Double(neutralCount)),
-                           Float(neutralSum.y / Double(neutralCount)),
-                           Float(neutralSum.z / Double(neutralCount)))
-            : nil
-
-        let visionLabels = classifyScene(tex, context: context)
-        let subject = findSubject(tex, context: context)
-        let scene = detectScene(labels: visionLabels, subject: subject, focalLength: info?.focalLength,
-                                iso: info?.iso, exposureTime: info?.exposureTime, p50: p50, p95: p95, p05: p05,
-                                satP90: satP90, haze: hazeIndex, skyContrast: skyContrast, warmRatio: warmRatio)
-
-        return ImageAnalysis(url: decoded.url, p01: p01, p05: p05, p50: p50, p95: p95, p99: p99,
-                             clipHigh: Double(clipHighCount) / Double(total),
-                             clipLow: Double(clipLowCount) / Double(total),
-                             satP50: satP50, satP90: satP90, hazeIndex: hazeIndex, skyContrast: skyContrast,
-                             neutralRGB: neutralRGB, asShotTemperature: decoded.asShotTemperature,
-                             asShotTint: decoded.asShotTint, scene: scene, iso: info?.iso,
-                             exposureTime: info?.exposureTime, labels: visionLabels,
-                             subject: subject)
     }
 
     /// Schnelle Vision-Szenenklassifikation (lokal auf macOS, keine externen Modelle).
@@ -361,7 +400,7 @@ public enum AutoDevelopEngine {
     /// Begriffe für das freigestellte Motiv: Ein Vogel, der nur wenige Prozent des Bildes füllt, kommt in den Begriffen
     /// fürs ganze Bild fast nie vor. Untersucht die größten zusammenhängenden Teile der Motivmaske, je mit etwas Umfeld.
     static func findSubject(_ tex: MTLTexture, context: MetalContext) -> Subject? {
-        guard let mask = try? context.subjectMask(tex, maxSide: 2048) else { return nil }
+        guard let mask = try? context.subjectMask(tex, maxSide: 2048, moreAnimals: true) else { return nil }
         let m = context.readSmall(mask, maxSide: 256)
         let img = context.previewImage(tex, maxSide: max(tex.width, tex.height))
         let k = CGFloat(img.width) / CGFloat(m.w)
@@ -447,7 +486,8 @@ public enum AutoDevelopEngine {
         let other = notAnimals.map { confidence($0, in: subject.labels) }.max() ?? 0
         let tele = (focalLength ?? 0) >= 300
         // Weidevieh, das in der Landschaft nur ein Punkt ist, macht noch kein Tierfoto.
-        if animal >= 0.2, animal > other, tele || subject.area >= 0.01 { return true }
+        // Ohne Tele braucht es mehr Sicherheit: Hagebutten im Raureif gelten sonst als Marienkäfer (0,20).
+        if animal >= (tele ? 0.2 : 0.25), animal > other, tele || subject.area >= 0.01 { return true }
         return tele && other < 0.2
     }
 
@@ -466,8 +506,12 @@ public enum AutoDevelopEngine {
         // Nacht / Sterne: dunkles Bild + hohe ISO oder lange Belichtung oder Vision-Erkennung.
         let highISO = (iso ?? 0) >= 1600
         let longExp = (exposureTime ?? 0) >= 4.0
-        if (p50 < 0.18 && (highISO || longExp)) || has(["night_sky", "star", "milky_way", "aurora"], min: 0.25) {
-            return .nightSky
+        if has(["night_sky", "star", "milky_way", "aurora"], min: 0.25) { return .nightSky }
+        if p50 < 0.18 && (highISO || longExp) {
+            // Dämmerung: aus der Hand belichtet, der Himmel noch blau oder im Abendrot – keine Sternenaufnahme.
+            let dusk = (exposureTime ?? 0) < 1
+                && (confidence("blue_sky", in: labels) >= 0.4 || has(["sunset", "sunrise", "dusk"], min: 0.15))
+            return dusk ? .goldenHour : .nightSky
         }
 
         // Goldene Stunde / Sonnenuntergang.
@@ -475,8 +519,11 @@ public enum AutoDevelopEngine {
             return .goldenHour
         }
 
-        // Nebel / stark kontrastarm.
-        if has(["fog", "mist", "haze", "overcast"], min: 0.25) || (haze > 0.48 && (p95 - p05) < 0.50) {
+        // Nebel / stark kontrastarm. Sichtbar blauer Himmel ist kein Nebel, auch wenn heller Sand flau misst.
+        let flat = haze > 0.48 && (p95 - p05) < 0.50 && confidence("blue_sky", in: labels) < 0.4
+        // Helles, fast farbloses Bild: Raureif, Schnee, Hochnebel.
+        let white = haze > 0.8 && satP90 < 0.2 && p50 > 0.7
+        if has(["fog", "mist", "haze", "overcast"], min: 0.25) || flat || white {
             return .overcastFog
         }
 
@@ -509,15 +556,49 @@ public enum AutoDevelopEngine {
             return scaled(preset.baseDevelop, by: strength, tone: preset.tone, color: preset.color, structure: preset.structure)
         }
 
-        var d = DevelopSettings()
+        let t = Tuning(a: a, preset: preset, scene: scene, strength: strength)
+        var v = Sliders()
+        v.exposure = exposure(t)
+        (v.highlights, v.shadows) = highlightsAndShadows(t)
+        (v.whites, v.blacks) = whiteAndBlackPoint(t)
+        (v.contrast, v.clarity, v.dehaze) = contrastClarityDehaze(t)
+        (v.vibrance, v.saturation) = color(t)
 
-        // 1. Basis-Preset mit Strength mischen (z. B. Ausgleich für flache Kameraprofile oder Film-Look).
-        let base = preset.baseDevelop
-        let toneShift = preset.tone / 100.0
-        let colorShift = preset.color
-        let structShift = preset.structure
+        // Sternenhimmel: Tiefen nicht aufziehen (das macht die Milchstraße flau), sondern Kontrast und Struktur geben.
+        // Andere dunkle Aufnahmen (Innenraum, Stadt) behalten die sanften Nachtwerte.
+        let starLabels = ["night_sky", "star", "milky_way"]
+        let stars = scene == .nightSky && starLabels.contains { confidence($0, in: a.labels) >= 0.25 }
+        if stars { tuneForStars(&v, t) }
 
-        // 2. Belichtung: P50 sanft Richtung Ziel-Mittelton ziehen, aber Lichter schützen.
+        var d = combined(v, with: preset.baseDevelop, strength: strength)
+        applyWhiteBalance(&d, t)
+        if stars { applyStarWhiteBalance(&d, a) }
+        applyDetail(&d, t, isWildlifeLook: wildlifeLook(for: a, preset: preset, sceneOverride: sceneOverride) != nil)
+        return d
+    }
+
+    /// Was alle Regler der Automatik gemeinsam brauchen.
+    private struct Tuning {
+        let a: ImageAnalysis
+        let preset: BulkPreset
+        let scene: SceneKind
+        let strength: Double
+
+        var toneShift: Double { preset.tone / 100.0 }
+        // Der Abendhimmel ist schon farbig: die Farbe des Presets nur halb, sonst wird Rosa kräftig violett gerahmt.
+        var colorShift: Double { scene == .goldenHour ? preset.color * 0.5 : preset.color }
+        var structShift: Double { preset.structure }
+    }
+
+    /// Reglerwerte der Automatik vor dem Mischen mit dem Basis-Preset.
+    private struct Sliders {
+        var exposure = 0.0, contrast = 0.0, highlights = 0.0, shadows = 0.0, whites = 0.0, blacks = 0.0
+        var clarity = 0.0, dehaze = 0.0, vibrance = 0.0, saturation = 0.0
+    }
+
+    /// Belichtung: P50 sanft Richtung Ziel-Mittelton ziehen, aber Lichter schützen.
+    private static func exposure(_ t: Tuning) -> Double {
+        let a = t.a, scene = t.scene
         let targetMid: Double = switch scene {
         case .nightSky: 0.26
         case .goldenHour: 0.42
@@ -534,10 +615,18 @@ public enum AutoDevelopEngine {
         // Lichter-Headroom: nicht weiter aufhellen, wenn P99 schon nahe 1 ist.
         let headroom = max(0.0, (0.97 - a.p99) * 2.2)
         if expDelta > 0 { expDelta = min(expDelta, headroom + 0.15) }
-        expDelta = min(max(expDelta, -1.2), 1.4) + toneShift * 0.8
+        // Dämmerung (auch die hellsten Stellen dunkel): die Stimmung nicht zum Tag aufhellen.
+        if scene == .goldenHour, a.p95 < 0.5 { expDelta = min(expDelta, 0.7) }
+        // Helle Bilder (Nebel, Schnee) nur so weit abdunkeln, dass Weiß weiß bleibt.
+        if scene != .wildlife, scene == .overcastFog || a.p50 > 0.7 {
+            expDelta = max(expDelta, min(0, 2.2 * log2(0.96 / max(a.p99, 0.05))))
+        }
+        return min(max(expDelta, -1.2), 1.4) + t.toneShift * 0.8
+    }
 
-        // 3. Lichter & Tiefen: aus Dynamikumfang und Himmelskontrast.
-        let dynamicSpan = a.p95 - a.p05
+    /// Lichter und Tiefen: aus Dynamikumfang und Himmelskontrast.
+    private static func highlightsAndShadows(_ t: Tuning) -> (highlights: Double, shadows: Double) {
+        let a = t.a, scene = t.scene
         var highlights = -12.0
         var shadows = 12.0
         if a.p95 > 0.78 || a.clipHigh > 0.01 {
@@ -551,6 +640,8 @@ public enum AutoDevelopEngine {
             shadows += 14
         } else if scene == .goldenHour {
             highlights -= 14
+            // Gegenlicht: je schwärzer der Vordergrund, desto weiter öffnen (stetig), Abend bleibt Abend.
+            shadows += 24 * min(max((0.10 - a.p05) / 0.07, 0), 1)
         } else if scene == .nightSky {
             highlights -= 18
             shadows += 12
@@ -558,19 +649,32 @@ public enum AutoDevelopEngine {
             // Weiße Federn und helles Fell schützen, aber heller Himmel soll hell bleiben und nicht grau werden.
             highlights = max(highlights - 8, a.p50 > 0.75 ? -12 : -30)
         }
-        highlights += toneShift * 25
-        shadows += toneShift * 30
+        // Nebel hat keine Lichter zu retten: stark zurückgezogen würde er zur grauen Fläche.
+        if scene == .overcastFog { highlights = max(highlights, -24) }
+        highlights += t.toneShift * 25
+        shadows += t.toneShift * 30
+        return (highlights, shadows)
+    }
 
-        // 4. Weiß- und Schwarzpunkt (für knackigen Kontrast ohne Absaufen).
+    /// Weiß- und Schwarzpunkt (für knackigen Kontrast ohne Absaufen).
+    private static func whiteAndBlackPoint(_ t: Tuning) -> (whites: Double, blacks: Double) {
+        let a = t.a, scene = t.scene
         let whites = a.p99 < 0.90 ? min(24.0, (0.93 - a.p99) * 90.0) : 0.0
         var blacks = a.p01 > 0.04 ? -min(26.0, (a.p01 - 0.02) * 130.0) : -4.0
         if scene == .nightSky { blacks = min(blacks, -14) }
+        // Zu den weit geöffneten Tiefen der Abendbilder den Schwarzpunkt halten.
+        if scene == .goldenHour { blacks -= 6 * min(max((0.10 - a.p05) / 0.07, 0), 1) }
+        return (whites, blacks)
+    }
 
-        // 5. Kontrast, Klarheit & Dunst.
+    /// Kontrast, Klarheit und Dunst.
+    private static func contrastClarityDehaze(_ t: Tuning) -> (contrast: Double, clarity: Double, dehaze: Double) {
+        let a = t.a
+        let dynamicSpan = a.p95 - a.p05
         var contrast = dynamicSpan < 0.58 ? min(22.0, (0.65 - dynamicSpan) * 55.0) : 6.0
         var clarity = 10.0
         var dehaze = a.hazeIndex > 0.20 ? min(22.0, (a.hazeIndex - 0.18) * 40.0) : 0.0
-        switch scene {
+        switch t.scene {
         case .overcastFog:
             // Nebelstimmung erhalten, nur leicht strukturieren.
             dehaze *= 0.35
@@ -590,11 +694,15 @@ public enum AutoDevelopEngine {
             clarity = 4
         default: break
         }
-        contrast += structShift * 0.25
-        clarity += structShift * 0.6
-        dehaze += structShift * 0.4
+        contrast += t.structShift * 0.25
+        clarity += t.structShift * 0.6
+        dehaze += t.structShift * 0.4
+        return (contrast, clarity, dehaze)
+    }
 
-        // 6. Farbe: schützt bereits gesättigte Bilder (z. B. Sonnenuntergang).
+    /// Farbe: schützt bereits gesättigte Bilder (z. B. Sonnenuntergang).
+    private static func color(_ t: Tuning) -> (vibrance: Double, saturation: Double) {
+        let a = t.a, scene = t.scene
         var vibrance = a.satP90 < 0.55 ? min(26.0, (0.62 - a.satP90) * 55.0) : 6.0
         var saturation = a.satP50 < 0.20 ? 5.0 : 0.0
         if scene == .goldenHour {
@@ -604,25 +712,52 @@ public enum AutoDevelopEngine {
             vibrance = min(vibrance, 14)
             saturation = 0
         }
-        vibrance += colorShift * 0.65
-        saturation += colorShift * 0.25
+        vibrance += t.colorShift * 0.65
+        saturation += t.colorShift * 0.25
+        return (vibrance, saturation)
+    }
 
-        // 7. Mit Basis-Preset kombinieren und mit `strength` skalieren.
-        d.exposure = clamp((expDelta + base.exposure) * strength, -4, 4)
-        d.contrast = clamp((contrast + base.contrast * 0.6) * strength, -100, 100)
-        d.highlights = clamp((highlights + base.highlights * 0.5) * strength, -100, 100)
-        d.shadows = clamp((shadows + base.shadows * 0.5) * strength, -100, 100)
-        d.whites = clamp((whites + base.whites * 0.5) * strength, -100, 100)
-        d.blacks = clamp((blacks + base.blacks * 0.5) * strength, -100, 100)
-        d.clarity = clamp((clarity + base.clarity * 0.5) * strength, -100, 100)
-        d.dehaze = clamp((dehaze + base.dehaze * 0.5) * strength, -100, 100)
-        d.vibrance = clamp((vibrance + base.vibrance * 0.5) * strength, -100, 100)
-        d.saturation = clamp((saturation + base.saturation * 0.5) * strength, -100, 100)
+    /// Ersetzt für Sternaufnahmen die Werte, die sich nach dem Himmel statt nach dem ganzen Bild richten müssen.
+    private static func tuneForStars(_ v: inout Sliders, _ t: Tuning) {
+        let a = t.a
+        // Die Belichtung richtet sich nach dem Himmel (oberes Drittel), nicht nach dem ganzen Bild: Er soll bei
+        // jeder Aufnahme etwa gleich hell werden. Bei dunklem Himmel dunkeln Dunst, Tiefen und Schwarz weniger.
+        let sky = a.sky.map { pow(Double(0.2126 * $0.x + 0.7152 * $0.y + 0.0722 * $0.z), 1 / 2.2) } ?? a.p50
+        let depth = clamp((sky * 255 - 10) / 40, 0, 1)
+        // Helle Stellen (Horizontlicht, Milchstraße: P95 des Bildes) begrenzen das Aufhellen.
+        let limit = 2.2 * log2(150 / 255 / max(a.p95, 0.05))
+        // Abgedunkelt wird nur ein wirklich heller Himmel (Streulicht), sonst verliert die Milchstraße an Kraft.
+        let least = 0.1 - 0.9 * clamp((sky - 0.3) / 0.15, 0, 1)
+        v.exposure = clamp(min(3 * log2(40 / 255 / max(sky, 0.01)), limit), least, 2) + t.toneShift * 0.8
+        v.shadows = -28 * depth + t.toneShift * 30
+        v.blacks = -30 * depth
+        v.clarity = 42 + t.structShift * 0.6
+        v.dehaze = 36 * depth + t.structShift * 0.4
+        v.vibrance = 10 + t.colorShift * 0.65
+    }
+
+    /// Mischt die Automatik mit dem Basis-Preset (z. B. Ausgleich für flache Kameraprofile oder Film-Look) und skaliert mit `strength`.
+    private static func combined(_ v: Sliders, with base: DevelopSettings, strength: Double) -> DevelopSettings {
+        var d = DevelopSettings()
+        d.exposure = clamp((v.exposure + base.exposure) * strength, -4, 4)
+        d.contrast = clamp((v.contrast + base.contrast * 0.6) * strength, -100, 100)
+        d.highlights = clamp((v.highlights + base.highlights * 0.5) * strength, -100, 100)
+        d.shadows = clamp((v.shadows + base.shadows * 0.5) * strength, -100, 100)
+        d.whites = clamp((v.whites + base.whites * 0.5) * strength, -100, 100)
+        d.blacks = clamp((v.blacks + base.blacks * 0.5) * strength, -100, 100)
+        d.clarity = clamp((v.clarity + base.clarity * 0.5) * strength, -100, 100)
+        d.dehaze = clamp((v.dehaze + base.dehaze * 0.5) * strength, -100, 100)
+        d.vibrance = clamp((v.vibrance + base.vibrance * 0.5) * strength, -100, 100)
+        d.saturation = clamp((v.saturation + base.saturation * 0.5) * strength, -100, 100)
         d.hsl = base.hsl
         d.vignette = base.vignette * strength
+        return d
+    }
 
-        // 8. Auto-Weißabgleich (bei Goldener Stunde und Nacht automatisch aus, um Lichtstimmung zu wahren).
-        let wbWeight = (scene == .goldenHour || scene == .nightSky) ? 0.0 : preset.wbMode.weight * min(strength, 1.0)
+    /// Auto-Weißabgleich (bei Goldener Stunde und Nacht automatisch aus, um Lichtstimmung zu wahren).
+    private static func applyWhiteBalance(_ d: inout DevelopSettings, _ t: Tuning) {
+        let a = t.a, scene = t.scene, base = t.preset.baseDevelop
+        let wbWeight = (scene == .goldenHour || scene == .nightSky) ? 0.0 : t.preset.wbMode.weight * min(t.strength, 1.0)
             * (scene == .wildlife ? 0.5 : 1)   // Wiese und Laub im Hintergrund sind kein Farbstich.
         if wbWeight > 0.01, let rgb = a.neutralRGB {
             let curTemp = a.asShotTemperature ?? 6500
@@ -635,13 +770,29 @@ public enum AutoDevelopEngine {
                     d.tint = clamp(newTint.rounded(), -150, 150)
                 }
             }
-        } else if let t = base.temperature {
-            d.temperature = t
+        } else if let temperature = base.temperature {
+            d.temperature = temperature
             d.tint = base.tint
         }
+    }
 
-        // 9. ISO-abhängige Schärfung & Rauschreduzierung.
-        let iso = a.iso ?? 100
+    /// Sternenhimmel: Weißabgleich der Kamera, nur warmes Kunstlicht-Weiß kühler; etwas Magenta gegen den Grünstich.
+    private static func applyStarWhiteBalance(_ d: inout DevelopSettings, _ a: ImageAnalysis) {
+        if let t = a.asShotTemperature, t > 4500 { d.temperature = 4000 }
+        // Tönung gegen den gemessenen Grünstich des Himmels (Grün gegen das Mittel aus Rot und Blau); nach oben
+        // begrenzt, damit der Boden nicht magenta wird. Blauer Himmel behält die Untergrenze.
+        let g = a.sky.map { c -> Double in
+            let v = [c.x, c.y, c.z].map { pow(Double($0), 1 / 2.2) }
+            return 2 * v[1] / max(v[0] + v[2], 0.01)
+        } ?? 1
+        let floor = max(a.asShotTint ?? 0, 7)
+        d.tint = min(floor + max(g - 1.02, 0) * 150, max(floor, 25)).rounded()
+    }
+
+    /// ISO-abhängige Schärfung und Rauschreduzierung.
+    private static func applyDetail(_ d: inout DevelopSettings, _ t: Tuning, isWildlifeLook: Bool) {
+        let base = t.preset.baseDevelop
+        let iso = t.a.iso ?? 100
         if base.sharpen.amount > 0 {
             d.sharpen = base.sharpen
         } else {
@@ -650,17 +801,15 @@ public enum AutoDevelopEngine {
             d.sharpen.detail = 28
             d.sharpen.masking = iso >= 1600 ? 65 : 40
         }
-        d.sharpen.amount = clamp(d.sharpen.amount * min(max(strength, 0.4), 1.2), 0, 150)
+        d.sharpen.amount = clamp(d.sharpen.amount * min(max(t.strength, 0.4), 1.2), 0, 150)
         if iso >= 1600 {
             d.noiseReduction = min(75, 25 + (iso - 1600) / 160.0)
         }
-        if wildlifeLook(for: a, preset: preset, sceneOverride: sceneOverride) != nil {
+        if isWildlifeLook {
             // Die Ebenen schärfen das Tier und entrauschen den Hintergrund; doppelt sähe es überzogen aus.
             d.sharpen.amount *= 0.6
             d.noiseReduction = d.noiseReduction.map { $0 * 0.6 }
         }
-
-        return d
     }
 
     /// Optionale Himmels-Anpassungsebene (wie ON1 Brilliance AI Himmel-Region).
@@ -668,7 +817,10 @@ public enum AutoDevelopEngine {
         guard preset.optimizeSky else { return nil }
         let scene = sceneOverride ?? a.scene
         guard scene == .landscape || scene == .highContrast || scene == .seascape || scene == .goldenHour else { return nil }
-        guard a.skyContrast > 1.15 else { return nil }
+        // Heller Sand oder Schnee macht den Boden so hell wie den Himmel: dann zählt der erkannte blaue Himmel.
+        guard a.skyContrast > 1.15 || confidence("blue_sky", in: a.labels) >= 0.4 else { return nil }
+        // Dämmerung: nichts zurückzuholen, Abdunkeln und Dunst brächten im glatten Verlauf nur Stufen.
+        guard a.p95 > 0.45 else { return nil }
         var layer = Adjustment.layer(filled: true, name: skyLayerName)
         layer.mask.skyEnabled = true
         layer.mask.skyInvert = false
@@ -704,6 +856,8 @@ public enum AutoDevelopEngine {
 
     private static func scaled(_ base: DevelopSettings, by s: Double, tone: Double, color: Double, structure: Double) -> DevelopSettings {
         var d = base
+        // Eigene Presets aus früheren Versionen haben keine Rechenart; die Automatik rechnet immer mit der aktuellen.
+        d.process = DevelopSettings.currentProcess
         d.exposure = clamp(base.exposure * s + (tone / 100.0) * 0.8, -4, 4)
         d.contrast = clamp(base.contrast * s + structure * 0.25, -100, 100)
         d.highlights = clamp(base.highlights * s + tone * 0.25, -100, 100)
