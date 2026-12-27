@@ -1,7 +1,18 @@
 /* Englisch. Schlüssel sind die deutschen Texte im Code; Platzhalter (%@, %lld, %.1f …) in gleicher Reihenfolge
    oder nummeriert (%1$@). Prüfen: scripts/check-localization.py */
 
+"%@ ist nicht erreichbar. Ist die Karte bzw. das Laufwerk noch verbunden?" = "%@ can't be reached. Is the card or drive still connected?";
+"%lld in Session importieren" = "Import %lld into Session";
+"Alle importieren …" = "Import All …";
 "Entfernt. Noch nicht gut? „Anderer Versuch“ im Panel „Reparatur“, oder ⌘Z" = "Removed. Not good yet? “Another Attempt” in the “Repair” panel, or ⌘Z";
+"In Session importieren" = "Import into Session";
+"In „%@“ kommen keine neuen Aufnahmen. Auf den Aufnahmeordner der Session ziehen." = "“%@” doesn't take new photos. Drag them onto the session's capture folder.";
+"In „%@“ liegt keine Session." = "There is no session in “%@”.";
+"Laufwerk getrennt" = "Drive disconnected";
+"Nur das ausgewählte importieren …" = "Import Only the Selected One …";
+"Nur das ausgewählte …" = "Only the Selected One …";
+"Nur das markierte Foto importieren" = "Import only the selected photo";
+"Offene Session „%@“" = "Open session “%@”";
 "Passende Stücke der Umgebung werden gesucht …" = "Looking for matching pieces of the surroundings …";
 "Radieren wirkt nur auf Ebenen. Etwas aus dem Foto entfernen: Reparieren%@" = "The eraser only works on layers. To remove something from the photo: Heal%@";
 "\n  %d→%d: %d Zuordnungen, %d passend, Fehler %.2f px" = "\n  %d→%d: %d matches, %d consistent, error %.2f px";
@@ -214,7 +225,6 @@
 "Ausgerichtet: %@" = "Aligned: %@";
 "Ausgeschieden" = "Discarded";
 "Ausgewählte Dateien unwiderruflich von der Speicherkarte löschen (⌫)" = "Permanently delete the selected files from the memory card (⌫)";
-"Ausgewählte importieren …" = "Import Selected …";
 "Ausrichten" = "Align";
 "Ausrichten fehlgeschlagen: %@ – bleibt unausgerichtet" = "Alignment failed: %@ – stays unaligned";
 "Ausrichten prüfen" = "Check Alignment";
@@ -575,6 +585,9 @@
 "HDR: Referenz fehlt" = "HDR: reference missing";
 "Hebt das Schwarz an: matte, ausgeblichene Schatten." = "Raises the black: matte, faded shadows.";
 "Hebt die erkannten Sterne zusätzlich an." = "Additionally boosts the detected stars.";
+"Session, in die kopiert wird; vom selben Aufnahmetag stehen oben" = "Session to copy into; those from the same day are at the top";
+"Session:" = "Session:";
+"Vom selben Aufnahmetag" = "From the Same Day";
 "Zieht helle Töne herunter und holt Zeichnung aus der Reserve der RAW-Datei, Weiß bleibt weiß; Plus hellt auf." = "Pulls down bright tones and recovers detail from the RAW file’s reserve, white stays white; plus brightens.";
 "Hellere Farbe" = "Lighter Color";
 "Helligkeit" = "Brightness";
@@ -673,7 +686,7 @@
 "Kanten der Basis grün, der Ebene magenta – deckungsgleich wird weiß, Versatz zeigt Doppelkanten" = "Edges of the base in green, of the layer in magenta – aligned edges turn white, an offset shows double edges";
 "Kanten: Basis grün, %@ magenta – deckungsgleich = weiß" = "Edges: base green, %@ magenta – aligned = white";
 "Kantendifferenz: schwarz = deckungsgleich, hell = Versatz (unabhängig von der Belichtung)" = "Edge difference: black = aligned, bright = offset (independent of exposure)";
-"Karte ausgeworfen" = "Card ejected";
+"Karte ausgeworfen – zum Weitersichten neu einstecken" = "Card ejected – reinsert it to continue culling";
 "Karte auswerfen" = "Eject Card";
 "Karte auswerfen fehlgeschlagen: %@" = "Ejecting the card failed: %@";
 "Karte sichten …" = "Cull Card …";

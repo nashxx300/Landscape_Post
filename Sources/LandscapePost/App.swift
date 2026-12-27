@@ -299,21 +299,42 @@ extension AppModel {
 extension AppModel {
     /// Karte auswerfen; ein Fenster, das sie zeigt, wird geleert bzw. kehrt zur Session zurück.
     func ejectCard(_ volume: URL) {
-        for m in Workspace.shared.models where m.library.card != nil && m.library.folder?.path.hasPrefix(volume.path) == true {
-            m.library.cullFolder = nil
-            m.library.card = nil
-            if let s = m.session {
-                m.show(.folder(s.baseURL(.capture), recursive: true))
-            } else {
-                m.library.clear()
+        for m in Workspace.shared.models where m.library.card != nil { m.leaveSource(on: volume) }
+        Task {
+            // Vorschauen, die gerade noch gelesen werden, halten die Karte kurz fest: dann noch einmal versuchen.
+            for attempt in 1...4 {
+                do {
+                    try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
+                    return   // Die Meldung kommt von `Workspace.noteUnmounted`.
+                } catch {
+                    library.status = tr("Karte auswerfen fehlgeschlagen: \(error.localizedDescription)")
+                    if attempt < 4 { try? await Task.sleep(for: .milliseconds(400)) }
+                }
             }
         }
-        do {
-            try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-            library.status = tr("Karte ausgeworfen")
-        } catch {
-            library.status = tr("Karte auswerfen fehlgeschlagen: \(error.localizedDescription)")
+    }
+}
+
+extension AppModel {
+    /// Zeigt das Fenster einen Ordner auf diesem Laufwerk, geht es zurück zur Session bzw. wird geleert. Sonst blieben
+    /// Aufnahmen stehen, die es nicht mehr gibt. Liegt die Session selbst darauf, bleibt alles, wie es ist.
+    @discardableResult
+    func leaveSource(on volume: URL, note: String? = nil) -> Bool {
+        guard session.map({ !OutsideImport.lies($0.root, on: volume) }) ?? true else { return false }
+        // Auch wenn gerade etwas anderes zu sehen ist: Sonst böte die Seitenleiste die Karte weiter an.
+        if let c = library.cullFolder, OutsideImport.lies(c, on: volume) { library.cullFolder = nil }
+        guard case .folder(let shown) = library.browser.activeSource, OutsideImport.lies(shown, on: volume) else { return false }
+        let showedProjects = library.showsProjects
+        library.card = nil
+        if let s = session {
+            library.pendingNote = note
+            show(.folder(s.baseURL(.capture), recursive: true))
+            library.showsProjects = showedProjects
+        } else {
+            library.clear()
+            if let note { library.status = note }
         }
+        return true
     }
 }
 

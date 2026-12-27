@@ -146,9 +146,8 @@ private struct NextStep {
         if lib.card != nil {
             guard !lib.photos.isEmpty else { return nil }
             let selected = lib.selection.count
-            return NextStep(selected > 1 ? tr("Die \(selected) ausgewählten importieren …") : tr("Importieren …")) {
-                app.importSelection = selected > 1
-                app.sheet = .importImages
+            return NextStep(selected > 1 ? tr("Die \(selected) ausgewählten importieren …") : tr("Alle importieren …")) {
+                app.openImport()
             }
         }
         let urls = Set(lib.source == .projects ? [] : lib.targets)

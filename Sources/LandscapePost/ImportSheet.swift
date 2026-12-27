@@ -33,8 +33,11 @@ struct ImportSheet: View {
         app.library.card != nil ? app.library.selection : []
     }
 
+    /// Ein einzelnes markiertes Foto ist beim Sichten oft nur das zuletzt angesehene: Es gilt nur, wenn ausdrücklich
+    /// die Auswahl importiert werden soll. Im Fenster lässt sich beides umstellen.
     private var preferOnlySelection: Bool {
-        app.library.card != nil && app.library.selection.count > 1 && (app.importSelection ?? true)
+        guard app.library.card != nil else { return false }
+        return app.importSelection ?? (app.library.selection.count > 1)
     }
 
     var body: some View {
@@ -44,7 +47,9 @@ struct ImportSheet: View {
             initialSelection: initialSelection,
             preferOnlySelection: preferOnlySelection,
             activeSession: app.session,
+            sessions: Workspace.shared.sessionCandidates,
             initialCardRatings: app.library.card,
+            handlesCard: true,
             onShowCard: { src in app.showCard(src) },
             onStarsChanged: { stars in
                 if app.library.card != nil { app.library.importStars = stars }
@@ -53,7 +58,8 @@ struct ImportSheet: View {
                 handleImportFinished(result)
             }
         )
-        .onAppear {
+        // Erst beim Schließen: Vorher zurückgesetzt, nähme das Fenster statt des einen markierten Fotos alle neuen.
+        .onDisappear {
             app.importSelection = nil
         }
     }
@@ -94,14 +100,29 @@ struct ImportSheet: View {
                 }
             }
         } else {
-            app.updateSession { s in
+            func remember(_ s: inout Session) throws {
                 s.manifest.naming.importFolder = result.folder
                 s.manifest.naming.importName = o.name
                 if !o.metadata.isEmpty { s.manifest.metadata = o.metadata }
                 if let f = plan.folders.last { try s.setFolder(.capture, f) }
                 try s.save()
             }
-            if let f = plan.folders.last ?? plan.videoFolders.last { app.show(.folder(f, recursive: false)) }
+            let shown = plan.folders.last ?? plan.videoFolders.last
+            if let root = result.session, root.standardizedFileURL != app.session?.root.standardizedFileURL {
+                // In eine andere vorhandene Session: Dieses Fenster behält seine, die andere kommt in ihrem nach vorne.
+                if let m = Workspace.shared.model(showing: root) {
+                    m.updateSession(remember)
+                    if let shown { m.show(.folder(shown, recursive: false)) }
+                } else {
+                    do { var s = try Session.open(root); try remember(&s) } catch {
+                        ErrorReporter.report(error, tr("Import-Einstellungen der Session speichern"), category: "Import")
+                    }
+                }
+                if app.isEmpty { app.openSession(at: root) } else { Workspace.shared.openSession(root) }
+            } else {
+                app.updateSession(remember)
+                if let shown { app.show(.folder(shown, recursive: false)) }
+            }
         }
         app.library.status = result.stopped
             ? tr("Import abgebrochen: \(done.count) von \(plan.toCopy) Aufnahmen kopiert")

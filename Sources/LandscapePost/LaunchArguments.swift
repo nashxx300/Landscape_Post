@@ -229,6 +229,30 @@ extension AppModel {
         case "contrast": checkpoint(); project?.develop.contrast = Double(arg) ?? 20
         case "undo": perform(.undo)
         case "variants": show(.projects); station = .library
+        case "ask":    // Rückfrage vor dem Kopieren zeigen, die in automatischen Abläufen sonst entfällt
+            if let p = library.photos.first { start(.variant(Series(photos: [p], kind: .single, roles: [.base])), asks: true) }
+        case "else":   // dieselbe Rückfrage mit einer anderen Session beantworten
+            if let p = library.photos.first, let s = session {
+                copy(CopyRequest(purpose: .variant(Series(photos: [p], kind: .single, roles: [.base])), outside: [p.url], session: s),
+                     intoSessionAt: URL(fileURLWithPath: arg))
+            }
+        case "one":    // Foto N markieren, „Nur das ausgewählte …“
+            let n = (Int(arg) ?? 1) - 1
+            guard library.photos.indices.contains(n) else { return }
+            library.browser.selection.select(only: library.photos[n].url)
+            openImport(selection: true)
+        case "pick":   // die ersten N Fotos markieren und wie der Hauptknopf importieren
+            library.selection = Set(library.photos.prefix(Int(arg) ?? 3).map(\.url))
+            openImport()
+        case "stars":  // die ersten Fotos mit 1, 2, 3 … Sternen bewerten
+            for (i, p) in library.photos.prefix(5).enumerated() { library.browser.cardRatings?.set(i + 1, for: p) }
+        case "into":   // Rechtsklick „In Session importieren“
+            importFromCard(library.photos.prefix(2).map(\.url), into: URL(fileURLWithPath: arg))
+        case "take":   // die ersten N von der Karte auf den Aufnahmeordner ziehen
+            library.selection = Set(library.photos.prefix(Int(arg) ?? 1).map(\.url))
+            if let s = session, let first = library.targets.first {
+                library.browser.files.handleDrop(urls: [first], onto: s.baseURL(.capture), copy: false)
+            }
         default: break
         }
     }

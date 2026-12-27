@@ -227,8 +227,15 @@ von `DCIM`, dazu eine Leiste oben:
 - **Schon importierte Bilder** tragen ein grünes Häkchen und zählen beim nächsten Import nicht mit (*Nur
   neue*). Die App merkt sich jede Kopie, auch wenn sie umbenannt wurde. Löscht man die Kopie, gilt das Bild
   wieder als neu.
-- *Importieren …* öffnet das Import-Blatt mit dieser Karte als Quelle. Sind mehrere Bilder ausgewählt,
-  bietet es *Nur die n ausgewählten Aufnahmen* an.
+- Sind mehrere Bilder markiert, nimmt der Import genau diese (*Die n ausgewählten importieren …*), auch ohne Sterne.
+  Sonst nimmt er alle neuen der Karte (*Alle importieren …*); *Nur das ausgewählte …* nimmt ein einzelnes. Im
+  Import-Blatt lässt sich das direkt über den Bildern umstellen.
+- **Etwas übersehen?** Die Bilder auswählen und links auf den Aufnahmeordner einer Session ziehen, oder Rechtsklick
+  → *In Session importieren* und die Session wählen. Sessions vom selben Aufnahmetag stehen oben, danach die zuletzt
+  geöffneten. Die App kopiert die Bilder dorthin, benennt sie wie die vorhandenen und zählt nach deren höchster Nummer
+  weiter. Auf der Karte wird dabei nichts gelöscht, und sie bleibt eingesteckt.
+- Öffnet man ein Bild der Karte in *Entwickeln*, fragt die App vor dem Kopieren und nennt die Session. Dort lässt sich
+  auch eine andere wählen; sie öffnet sich in ihrem eigenen Fenster.
 
 ### Importieren (⇧⌘I)
 
@@ -240,10 +247,11 @@ angezeigten).
 | Feld | Bedeutung |
 |---|---|
 | Quelle | Karte (wird vorgeschlagen, wenn eine mit `DCIM` steckt) oder Ordner; Unterordner werden mit durchsucht |
-| Importieren in | **Neue Session** oder die offene Session. Solange noch kein Zielordner festgelegt ist, ist die offene Session vorgewählt. |
-| Event | Wort für den Session-Namen (neue Session, wenn der Name `{event}` enthält) |
+| Importieren in | **Neue Session** oder **Vorhandene Session**. Bei *Vorhandene Session* wählt man, welche: vom selben Aufnahmetag, zuletzt geöffnet, alle übrigen im Zielordner oder eine beliebige. Passt der Tag nicht, steht ein Hinweis dabei, mit der passenden Session als Vorschlag. Solange noch kein Zielordner festgelegt ist, ist die offene Session vorgewählt. |
+| Event | Wort für den Session-Namen (neue Session, wenn der Name `{event}` enthält). Bei jedem Import leer; der Pfeil daneben zeigt die zuletzt benutzten. Gibt es vom selben Tag schon eine Session, kommen die Aufnahmen dorthin, außer man trägt ein anderes Event ein. |
 | Sessions | *Eine für alles* oder *Eine je Tag* (wenn der Name den Tag enthält) |
 | Ablegen in | Zielordner, in dem neue Sessions entstehen. Die App merkt ihn sich. Beim ersten Mal wird der Ordner *Bilder* vorgeschlagen (*Übernehmen*); ohne Zielordner lässt sich keine neue Session importieren. |
+| Namen und Nummern der Session fortsetzen | Bei der offenen Session und bei Nachzüglern eines Tages: Muster, nächste Nummer und Metadaten kommen von den vorhandenen Aufnahmen. Ausgeschaltet gelten die eigenen Einstellungen. |
 | Unterordner in Capture (nur offene Session) | leer = direkt in `Capture/` |
 | Sterne | welche Bewertungen mitkommen, z. B. ab 2 ★: 1-Stern- und unbewertete Bilder bleiben auf der Karte. **Hat die Quelle keine Sterne, startet der Import mit allen.** Gelesen wird das XMP neben der RAW, sonst die Bewertung aus der Kamera. |
 | Dateityp | Alle, nur RAW oder nur JPEG/TIFF/HEIF |
@@ -260,6 +268,7 @@ Unter **Weitere Optionen**:
 | Umlaute ersetzen | ü → ue usw., nur in Ordner- und Dateinamen |
 | Metadatenvorlage | Event, Stichwörter, Beschreibung, Ort, Stadt, Region, Land, Ländercode, Fotograf, Copyright. Nur angehakte Felder werden ins XMP geschrieben; ▼ zeigt die zuletzt benutzten Werte. *Sichern …* / *Laden …* für benannte Vorlagen. |
 | Zweite Kopie | Legt dieselbe Session ein zweites Mal an, z. B. auf der externen SSD |
+| Importierte Dateien von der Karte löschen | Vergleicht erst jede Kopie mit dem Original und löscht dann. Endgültig; nur, wenn alles kopiert ist |
 | Karte danach auswerfen | Nur bei einer Karte als Quelle; wirft sie aus, wenn alles kopiert ist |
 
 Die Vorschau zeigt Anzahl, Datenmenge, den Session-Namen, den ersten und letzten Dateinamen und warnt bei

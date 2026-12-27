@@ -1,6 +1,7 @@
 import AppKit
 import LandscapeCore
 import LandscapeEditor
+import PhotoSortUI
 import SwiftUI
 
 /// Was ein Arbeitsfenster zeigt. Jede Session läuft in einem eigenen Fenster.
@@ -41,6 +42,9 @@ final class Workspace {
         var count: Int
     }
     var card: Card?
+    /// DCIM-Ordner der verbundenen Karten. Die Seitenleiste richtet sich danach, damit eine ausgeworfene Karte dort
+    /// verschwindet und beim Zeichnen niemand die Laufwerke absucht.
+    private(set) var cards: [URL] = []
     @ObservationIgnored private var mountObservers: [NSObjectProtocol] = []
 
     init() {
@@ -51,17 +55,36 @@ final class Workspace {
         })
         mountObservers.append(nc.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { n in
             guard let vol = n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-            MainActor.assumeIsolated {
-                let ws = Workspace.shared
-                if ws.card?.dcim.deletingLastPathComponent().standardizedFileURL == vol.standardizedFileURL { ws.card = nil }
-            }
+            MainActor.assumeIsolated { Workspace.shared.noteUnmounted(vol) }
         })
+        // Karten, die schon vor dem Start gesteckt haben.
+        Task {
+            let found = await ImportModel.detectCardsAsync()
+            for c in found where !cards.contains(c) { cards.append(c) }
+        }
+    }
+
+    /// Laufwerk weg, egal ob hier, im Finder oder durch Abziehen: Kein Fenster zeigt es weiter an.
+    private func noteUnmounted(_ vol: URL) {
+        let wasCard = cards.contains { OutsideImport.lies($0, on: vol) }
+        cards.removeAll { OutsideImport.lies($0, on: vol) }
+        if let c = card, OutsideImport.lies(c.dcim, on: vol) { card = nil }
+        for m in models {
+            let left = m.leaveSource(on: vol, note: wasCard ? nil : tr("Laufwerk getrennt"))
+            guard wasCard else { continue }
+            // Auch die anderen Fenster sagen es: Nach einem Import in eine neue Session ist deren Fenster vorne.
+            let note = tr("Karte ausgeworfen – zum Weitersichten neu einstecken")
+            if m.library.isScanning { m.library.pendingNote = note } else if left || m.library.status.isEmpty {
+                m.library.status = note
+            } else { m.library.status += " · " + note }
+        }
     }
 
     /// Neues Volume: Hat es einen DCIM-Ordner, zeigt jedes Fenster das Banner (kein automatischer Import).
     func noteMounted(_ vol: URL) {
         let dcim = vol.appendingPathComponent("DCIM")
         guard FileManager.default.fileExists(atPath: dcim.path) else { return }
+        if !cards.contains(dcim) { cards.append(dcim) }
         let name = (try? vol.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? vol.lastPathComponent
         Task.detached(priority: .utility) {
             let n = Session.imagesRecursive(in: dcim).count
@@ -108,6 +131,45 @@ final class Workspace {
         managerWantsNewSession = newSession
         openWindow?(id: Self.managerID)
     }
+
+    // MARK: Ziel für weitere Aufnahmen
+
+    /// Offene und zuletzt geöffnete Sessions.
+    var sessionCandidates: [URL] { models.compactMap { $0.session?.root } + recentSessions }
+
+    /// Zur Wahl stehende Sessions mit ihren Aufnahmetagen: `sessionCandidates` und alle im Zielordner des Imports.
+    /// Fürs Kontextmenü vorgehalten; `refreshSessionChoices` liest sie neu.
+    private(set) var sessionChoices: [SessionChoice] = []
+
+    func refreshSessionChoices() async {
+        let known = sessionCandidates
+        sessionChoices = await Task.detached(priority: .userInitiated) {
+            let s = IngestSettings.load()
+            return SessionChoice.list(known: known, in: s.primary.map { URL(fileURLWithPath: $0, isDirectory: true) }, log: ImportLog())
+        }.value
+    }
+
+    /// Was in einer anderen Session geschehen soll, sobald deren Fenster offen ist.
+    struct PendingStart {
+        var purpose: ImportPurpose
+        var stars: [URL: Int]
+        var method: CombineMethod?
+        var target: Station?
+    }
+    @ObservationIgnored private var pendingStarts: [String: PendingStart] = [:]
+
+    /// Variante bzw. Schnellbearbeitung in einer anderen Session beginnen, in deren eigenem Fenster.
+    func start(_ p: PendingStart, in root: URL) {
+        if let m = model(showing: root) {
+            m.bringToFront()
+            m.start(p)
+        } else {
+            pendingStarts[root.standardizedFileURL.path] = p
+            openSession(root)
+        }
+    }
+
+    func takePendingStart(_ root: URL) -> PendingStart? { pendingStarts.removeValue(forKey: root.standardizedFileURL.path) }
 
     // MARK: Zuletzt benutzt
 

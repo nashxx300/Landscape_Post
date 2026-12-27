@@ -261,12 +261,22 @@ struct CopySheet: View {
     let app: AppModel
     let request: CopyRequest
     @State private var silent = false
+    @State private var chosen: URL?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let n = request.plan?.toCopy ?? 0, folder = request.folderName
+        let own = request.session.root, root = chosen ?? own
+        let days = SessionChoice.days(request.purpose.photos), choices = Workspace.shared.sessionChoices
         VStack(alignment: .leading, spacing: 12) {
             Text("In die Session kopieren?").font(.headline)
+            LabeledContent("Session:") {
+                SessionPicker(choices: choices, days: days, selected: root) { pick($0) }
+                    .tip(tr("Session, in die kopiert wird; vom selben Aufnahmetag stehen oben"))
+            }
+            if let m = choices.mismatch(root, days: days) {
+                SessionDayHint(days: days, own: m.own, better: m.better) { pick($0) }
+            }
             Text(n == 1
                  ? tr("1 Aufnahme wird nach „\(folder)“ kopiert; das Original bleibt, wo es ist.")
                  : tr("\(n) Aufnahmen werden nach „\(folder)“ kopiert; die Originale bleiben, wo sie sind."))
@@ -279,13 +289,23 @@ struct CopySheet: View {
                 Button("Kopieren und bearbeiten") {
                     if silent { UserDefaults.standard.set(true, forKey: OutsideImport.suppressKey) }
                     dismiss()
-                    app.copyIntoSession(request)
+                    if root.standardizedFileURL == own.standardizedFileURL { app.copyIntoSession(request) }
+                    else { app.copy(request, intoSessionAt: root) }
                 }
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .frame(width: 380)
+        .frame(width: 420)
         .padding(20)
+        .task { await Workspace.shared.refreshSessionChoices() }
+    }
+
+    private func pick(_ folder: URL) {
+        guard let s = Session.enclosing(folder) else {
+            app.library.status = tr("In „\(folder.lastPathComponent)“ liegt keine Session.")
+            return
+        }
+        chosen = s.root
     }
 }
 
@@ -416,7 +436,15 @@ struct ChooseSessionSheet: View {
             Text("In welche Session?").font(.headline)
             Text(explanation)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let sameDay = Workspace.shared.sessionChoices.matching(SessionChoice.days(purpose.photos))
             List {
+                if !sameDay.isEmpty {
+                    Section("Vom selben Aufnahmetag") {
+                        ForEach(sameDay.prefix(4)) { c in
+                            Button(c.name) { pick(url: c.root) }.buttonStyle(.link)
+                        }
+                    }
+                }
                 if !openSessions.isEmpty {
                     Section("Geöffnet") {
                         ForEach(openSessions, id: \.session!.root) { m in
@@ -448,6 +476,7 @@ struct ChooseSessionSheet: View {
             }
         }
         .padding(20)
+        .task { await Workspace.shared.refreshSessionChoices() }
     }
 
     private func pick(model m: AppModel) {

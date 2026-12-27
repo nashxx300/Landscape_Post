@@ -14,6 +14,17 @@ public enum OutsideImport {
 }
 
 extension OutsideImport {
+    /// Liegt der Ort auf diesem Laufwerk? Vergleicht nur Pfade, denn das Laufwerk kann schon weg sein.
+    public static func lies(_ url: URL, on volume: URL) -> Bool {
+        let path = url.standardizedFileURL.path, root = volume.standardizedFileURL.path
+        return root != "/" && (path == root || path.hasPrefix(root + "/"))
+    }
+
+    /// Dateien, die es nicht (mehr) gibt, z. B. weil die Karte ausgeworfen wurde.
+    public static func unreachable(_ urls: [URL]) -> [URL] {
+        urls.filter { !FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     /// Nach dem Kopieren: dieselben Aufnahmen mit ihrem Ort in der Session. `copies` = Quelle → Ziel aus dem Plan (auch
     /// für übersprungene Duplikate: die vorhandene Datei); mehrere mit demselben Ziel stehen einmal da.
     /// nil = eine Aufnahme aus `outside` ist nicht angekommen.

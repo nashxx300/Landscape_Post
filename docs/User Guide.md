@@ -219,8 +219,15 @@ app asks). The window is station 1 with all subfolders of `DCIM`, plus a bar at 
   stays as long as one of the two is still there.
 - **Already imported images** have a green check mark and do not count for the next import (*New Only*). The app remembers
   every copy, even if it was renamed. If you delete the copy, the image counts as new again.
-- *Import …* opens the import sheet with this card as the source. If several images are selected, it offers *Only the n
-  Selected* (like *From Selection*).
+- If several images are selected, the import takes exactly these (*Import the n Selected …*), even without stars. Otherwise
+  it takes all new images on the card (*Import All …*); *Only the Selected One …* takes a single one. You can change this in
+  the import sheet, right above the images.
+- **Missed something?** Select the images and drag them onto the capture folder of a session on the left, or right-click
+  → *Import into Session* and choose the session. Sessions from the same day are at the top, followed by the recently
+  opened ones. The app copies the images there, names them like the existing ones and continues after their highest
+  number. Nothing is deleted from the card, and it stays inserted.
+- When you open an image on the card in *Develop*, the app asks before copying and names the session. You can choose a
+  different one there; it opens in its own window.
 
 ### Importing (⇧⌘I)
 
@@ -232,10 +239,11 @@ photos shown).
 | Field | Meaning |
 |---|---|
 | Source | Card (suggested when one with `DCIM` is inserted) or folder; subfolders are searched too |
-| Import into | **New Session** or the open session. As long as no destination folder has been set, the open session is preselected. |
-| Event | Word for the session name (new session, if the name contains `{event}`) |
+| Import into | **New session** or **Existing session**. For *Existing session*, choose which one: from the same day, recently opened, any other in the destination folder, or any folder. If the day does not match, a note says so and suggests the matching session. As long as no destination folder has been set, the open session is preselected. |
+| Event | Word for the session name (new session, if the name contains `{event}`). Empty for every import; the arrow next to it shows recently used ones. If there is already a session from the same day, the photos go there unless you enter a different event. |
 | Sessions | *One for everything* or *one per day* (if the name contains the day) |
 | Store in | Destination folder in which new sessions are created. The app remembers it. The first time, your *Pictures* folder is suggested; without a destination folder you cannot import a new session. |
+| Continue the session's names and numbers | For the open session and for late photos of a day: pattern, next number and metadata come from the existing photos. When off, your own settings apply. |
 | Subfolder in Capture (open session only) | empty = directly in `Capture/` |
 | Stars | which ratings are included, e.g. from 2 ★: images with 1 star and unrated ones stay on the card. **If the source has no stars, the import starts with all of them.** The XMP next to the RAW is read, otherwise the rating from the camera. |
 | File type | All, RAW only or JPEG/TIFF/HEIF only |
@@ -252,6 +260,7 @@ Under **More Options**:
 | Replace umlauts | ü → ue etc., only in folder and file names |
 | Metadata template | Event, keywords, description, location, city, state, country, country code, photographer, copyright. Only checked fields are written to the XMP; ▼ shows recently used values. *Save …* / *Load …* for named templates. |
 | Second copy | Creates the same session a second time, e.g. on the external SSD |
+| Delete imported files from the card | Compares every copy with the original first, then deletes. Permanent; only if everything was copied |
 | Eject card afterwards | Only with a card as the source; ejects it once everything is copied |
 
 The preview shows the number of files, amount of data, session name, first and last file name, and warns about empty fields

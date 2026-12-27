@@ -4,6 +4,24 @@ import XCTest
 
 /// Statuspunkte in allen Bearbeitungsstationen, Rückfrage vor dem Kopieren, Maske auf Reparatur-Ebenen.
 final class OpenFlowTests: XCTestCase {
+    /// Karte im Finder ausgeworfen: Fenster erkennen, die sie zeigen. Kartennamen enden bei manchen Kameras mit Leerzeichen.
+    func testOrtAufDemLaufwerk() {
+        let card = URL(fileURLWithPath: "/Volumes/KARTE  ", isDirectory: true)
+        XCTAssertTrue(OutsideImport.lies(card, on: card))
+        XCTAssertTrue(OutsideImport.lies(card.appendingPathComponent("DCIM/100ABC"), on: card))
+        XCTAssertFalse(OutsideImport.lies(URL(fileURLWithPath: "/Volumes/KARTE   2/DCIM"), on: card))
+        XCTAssertFalse(OutsideImport.lies(URL(fileURLWithPath: "/Volumes/KARTE/DCIM"), on: card))
+        XCTAssertFalse(OutsideImport.lies(URL(fileURLWithPath: "/Users/x"), on: URL(fileURLWithPath: "/")))
+    }
+
+    func testFehlendeDateienVorDemKopieren() throws {
+        let there = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".NEF")
+        try Data([1]).write(to: there)
+        defer { try? FileManager.default.removeItem(at: there) }
+        let gone = URL(fileURLWithPath: "/Volumes/KARTE  /DCIM/1.NEF")
+        XCTAssertEqual(OutsideImport.unreachable([there, gone]), [gone])
+    }
+
     func testStatusTastenGeltenVonEntwickelnBisExport() {
         let store = ShortcutStore(defaults: nil)
         for s in [StationID.develop, .combine, .light, .export] {

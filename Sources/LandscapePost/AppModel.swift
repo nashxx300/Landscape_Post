@@ -299,6 +299,13 @@ final class AppModel {
     @ObservationIgnored var sheetChain = SheetChain<SessionSheet>()
     /// Für das nächste Import-Blatt: nur die Auswahl (true) oder nach Sternen (false); nil = von selbst.
     var importSelection: Bool?
+
+    /// Import-Fenster öffnen. Ohne Angabe gilt überall dasselbe: Sind beim Sichten mehrere Aufnahmen markiert, nur diese,
+    /// sonst alle der Karte.
+    func openImport(selection: Bool? = nil) {
+        importSelection = selection
+        sheet = .importImages
+    }
     /// Ein Import aus dem Finder (Drag & Drop) läuft.
     var isImporting = false
     var recentSessions: [URL] { Workspace.shared.recentSessions }
@@ -427,7 +434,14 @@ final class AppModel {
         start(.bulkEdit(photos))
     }
 
-    func start(_ purpose: ImportPurpose, target: Station? = nil) {
+    /// Aus dem Fenster einer anderen Session hierher geschickt; dort wurde schon gefragt.
+    func start(_ p: Workspace.PendingStart) {
+        pendingCombine = p.method
+        start(p.purpose, target: p.target, stars: p.stars, asks: false)
+    }
+
+    /// `stars`: Sterne von Aufnahmen, die dieses Fenster nicht zeigt. `asks`: vor dem Kopieren fragen, `nil` = wie eingestellt.
+    func start(_ purpose: ImportPurpose, target: Station? = nil, stars given: [URL: Int] = [:], asks: Bool? = nil) {
         guard let s = session else {
             present(.chooseSession(purpose))
             return
@@ -437,6 +451,12 @@ final class AppModel {
             library.status = tr("Es läuft noch ein Import – danach noch einmal versuchen.")
             return
         }
+        // Ohne Datei entstünde eine Variante, die ins Leere zeigt.
+        if let lost = OutsideImport.unreachable(outside).first {
+            pendingCombine = nil
+            library.status = tr("\(lost.lastPathComponent) ist nicht erreichbar. Ist die Karte bzw. das Laufwerk noch verbunden?")
+            return
+        }
         let method = pendingCombine
         pendingCombine = nil
         var request = CopyRequest(purpose: purpose, outside: outside, plan: nil, session: s, method: method, target: target)
@@ -444,20 +464,22 @@ final class AppModel {
         var o = SessionImport.Options()
         o.name = s.manifest.naming.importName
         o.folder = s.manifest.naming.importFolder
+        o.continuesNaming = true
+        o.namingTemplates = [IngestSettings.load().fileName]
+        o.nameMetadata = s.manifest.metadata
         // Schon in diese Session importierte Aufnahmen (laut Protokoll) nicht noch einmal unter dem Kameranamen
         // kopieren: Die Variante bekommt die vorhandene Kopie.
         o.importLog = ImportLog()
         o.importedWithin = s.root
         // Beim Sichten der Karte vergebene Sterne stehen nur in der App: in die Kopie mitnehmen.
-        let stars = Set(outside).compactMap { u in library.photos.contains { $0.url == u } ? (u, library.rating(u).stars) : nil }
-        o.ratings = Dictionary(uniqueKeysWithValues: stars)
+        o.ratings = given.merging(shownStars(outside)) { _, own in own }
         isImporting = true
         Task.detached(priority: .userInitiated) {
             let plan = SessionImport.plan(dropped: outside, session: s, options: o)
             await MainActor.run {
                 self.isImporting = false
                 request.plan = plan
-                if self.asksBeforeCopy(newCopies: plan.toCopy) {
+                if asks ?? self.asksBeforeCopy(newCopies: plan.toCopy) {
                     self.present(.copyIntoSession(request))
                 } else {
                     self.copyIntoSession(request)
@@ -469,6 +491,17 @@ final class AppModel {
     private func asksBeforeCopy(newCopies: Int) -> Bool {
         OutsideImport.shouldAsk(newCopies: newCopies, arguments: CommandLine.arguments,
                                 suppressed: UserDefaults.standard.bool(forKey: OutsideImport.suppressKey))
+    }
+
+    /// Sterne der gezeigten Aufnahmen; beim Sichten einer Karte stehen sie nur in der App.
+    private func shownStars(_ urls: [URL]) -> [URL: Int] {
+        let shown = Set(library.photos.map(\.url))
+        return Dictionary(uniqueKeysWithValues: Set(urls).filter(shown.contains).map { ($0, library.rating($0).stars) })
+    }
+
+    /// Dieselbe Rückfrage, aber mit einer anderen Session beantwortet: dort kopieren und weitermachen.
+    func copy(_ r: CopyRequest, intoSessionAt root: URL) {
+        Workspace.shared.start(.init(purpose: r.purpose, stars: shownStars(r.outside), method: r.method, target: r.target), in: root)
     }
 
     /// Aufnahmen von außerhalb in die Session kopieren, danach Variante bzw. Schnellbearbeitung.
@@ -497,6 +530,10 @@ final class AppModel {
     private func finish(_ r: CopyRequest, copies: [URL: URL]) {
         switch r.purpose {
         case .variant(let series):
+            guard OutsideImport.relocated(series.photos, outside: r.outside, copies: copies) != nil else {
+                library.status = tr("Nicht alle Aufnahmen ließen sich in die Session kopieren.")
+                return
+            }
             makeVariant(series, remap: copies, method: r.method)
         case .bulkEdit(let photos):
             guard let moved = OutsideImport.relocated(photos, outside: r.outside, copies: copies) else {
@@ -942,6 +979,10 @@ extension AppModel {
             show(.folder(s.url(.capture), recursive: s.url(.capture) == s.baseURL(.capture)))
             station = .library
             start(purpose)
+        } else if let p = Workspace.shared.takePendingStart(s.root) {
+            show(.folder(s.url(.capture), recursive: s.url(.capture) == s.baseURL(.capture)))
+            station = .library
+            start(p)
         } else if showLibrary {
             restoreState(s)
         }
@@ -1223,6 +1264,63 @@ extension AppModel {
         return u.standardizedFileURL.path.hasPrefix(base.path + "/") ? u : nil
     }
 
+    /// Beim Sichten der Karte auf einen Ordner einer Session gezogen (oder per Rechtsklick): dorthin kopieren, benannt und
+    /// nummeriert wie die vorhandenen Aufnahmen. Die Karte bleibt unverändert und eingesteckt. `false` = kein Ordner einer
+    /// Session.
+    func importFromCard(_ urls: [URL], onto folder: URL) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let own = session.flatMap { s in OutsideImport.lies(folder, on: s.root) ? s : nil }
+        guard let s = own ?? Session.enclosing(folder) else { return false }
+        let target = s.importTarget(for: folder)
+        guard target.allowed else {
+            library.status = tr("In „\(folder.lastPathComponent)“ kommen keine neuen Aufnahmen. Auf den Aufnahmeordner der Session ziehen.")
+            return true
+        }
+        guard !isImporting else {
+            library.status = tr("Es läuft noch ein Import – danach noch einmal versuchen.")
+            return true
+        }
+        // Sterne aus dem Sichten stehen nur in der App: in die Kopie mitnehmen.
+        let stars = shownStars(urls)
+        isImporting = true
+        library.status = tr("Importiere …")
+        Task.detached(priority: .userInitiated) {
+            let result = Result {
+                try SessionAddition.run(urls, to: s, into: target.into, stars: stars, progress: { p in
+                    Task { @MainActor in
+                        if self.isImporting { self.library.status = tr("Importiere \(p.completedFiles) von \(p.totalFiles) …") }
+                    }
+                })
+            }
+            await MainActor.run { self.didImportFromCard(result, into: s) }
+        }
+        return true
+    }
+
+    /// Per Rechtsklick in eine bestimmte Session; anders als beim Ziehen muss dort wirklich eine liegen.
+    func importFromCard(_ urls: [URL], into folder: URL) {
+        if !importFromCard(urls, onto: folder), !urls.isEmpty {
+            library.status = tr("In „\(folder.lastPathComponent)“ liegt keine Session.")
+        }
+    }
+
+    private func didImportFromCard(_ result: Result<SessionAddition, Error>, into s: Session) {
+        isImporting = false
+        switch result {
+        case .failure(let e):
+            library.status = tr("Import fehlgeschlagen: \(e.localizedDescription)")
+        case .success(let done):
+            library.status = done.summary
+            guard !done.copied.isEmpty else { return }
+            library.refreshImported()
+            Task { await Workspace.shared.refreshSessionChoices() }
+            for m in Workspace.shared.models where m.session?.root.standardizedFileURL == s.root.standardizedFileURL {
+                // Zeigt ein anderes Fenster gerade die Session, neu einlesen; dieses bleibt bei der Karte.
+                if m === self || m.library.card != nil { m.sessionRevision += 1 } else { m.reloadLibrary() }
+            }
+        }
+    }
+
     /// Aus dem Finder gezogene Fotos und Ordner in die Session aufnehmen, wie beim Import:
     /// kopieren, XMP mitnehmen, bereits Importiertes überspringen.
     /// `into` nil: in den Capture-Ordner, Unterordner nach der Import-Benennung (z. B. `{datum}`).
@@ -1232,6 +1330,9 @@ extension AppModel {
         o.name = s.manifest.naming.importName
         o.folder = folder == nil ? s.manifest.naming.importFolder : ""
         o.setAsCapture = folder == nil
+        o.continuesNaming = true
+        o.namingTemplates = [IngestSettings.load().fileName]
+        o.nameMetadata = s.manifest.metadata
         o.importLog = ImportLog()
         o.importedWithin = s.root
         isImporting = true

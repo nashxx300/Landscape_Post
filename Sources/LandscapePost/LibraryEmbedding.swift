@@ -68,6 +68,7 @@ enum LibraryEmbedding {
             app.showSession(at: session.root)
             return true
         }
+        e.importFromCard = { photos, folder in host.app?.importFromCard(photos, onto: folder) ?? false }
         e.onFilesMoved = { host.app?.filesMoved($0) }
         e.onSourceChanged = { _ in host.app?.noteState() }
         e.onLoadSource = { host.library?.willLoad($0) }

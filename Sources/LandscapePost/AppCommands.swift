@@ -130,13 +130,15 @@ struct AppCommands: Commands {
             Button("Ordner sichten …") { cullFolder() }
                 .shortcut(.cullFolder)
             Divider()
-            Button("Importieren …") { startImport(selection: false) }
+            Button(selected > 1 ? "Die \(selected) ausgewählten importieren …" : culling ? "Alle importieren …" : "Importieren …") {
+                startImport()
+            }
                 .shortcut(.importPhotos)
                 .disabled(app == nil)
-            Button(selected > 1 ? "Die \(selected) ausgewählten importieren …" : "Ausgewählte importieren …") {
-                startImport(selection: true)
+            Button(selected > 1 ? "Alle importieren …" : "Nur das ausgewählte importieren …") {
+                startImport(selection: selected == 1)
             }
-            .disabled(selected < 2)
+            .disabled(selected < 1)
             Divider()
             Menu("Sterne importieren") {
                 ForEach([-1, 0, 1, 2, 3, 4, 5], id: \.self) { n in
@@ -285,12 +287,11 @@ struct AppCommands: Commands {
         if let app { app.showCard(u) } else { ws.open(.cull(u)) }
     }
 
-    /// Import-Blatt öffnen; `selection` = nur die beim Sichten ausgewählten Aufnahmen.
-    private func startImport(selection: Bool) {
+    /// Import-Blatt öffnen; `selection` = nur die beim Sichten ausgewählten Aufnahmen, ohne Angabe wie `openImport`.
+    private func startImport(selection: Bool? = nil) {
         guard let app else { return }
-        app.importSelection = selection
         app.station = .library
-        app.sheet = .importImages
+        app.openImport(selection: selection)
     }
 
     /// Gezeigte Karte, sonst die eingesteckte.

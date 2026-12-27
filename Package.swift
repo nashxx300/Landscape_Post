@@ -13,7 +13,7 @@ let package = Package(
     dependencies: [
         // Sichten, Import und Sessions (Updates per `swift package update`).
         // Für lokale Parallel-Entwicklung temporär: .package(path: "../Photo_sort")
-        .package(url: "https://github.com/nashxx300/Photo_sort.git", from: "1.6.5"),
+        .package(url: "https://github.com/nashxx300/Photo_sort.git", from: "1.6.7"),
     ],
     targets: [
         // Plattformunabhängiger Kern (macOS jetzt, iPadOS später): RAW, Ausrichten, Stacking.

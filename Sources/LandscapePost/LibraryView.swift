@@ -98,6 +98,20 @@ struct SichtenPhotoMenu: View {
             }
         }
         if lib.card != nil {
+            let wanted = Set(targets)
+            Menu(targets.count > 1 ? "\(targets.count) in Session importieren" : "In Session importieren") {
+                if let s = app.session {
+                    Button("Offene Session „\(s.name)“", action: act { app.importFromCard(lib.targets, into: s.root) })
+                    Divider()
+                }
+                SessionPickerItems(choices: Workspace.shared.sessionChoices.filter { $0.root.standardizedFileURL != app.session?.root.standardizedFileURL },
+                                   days: SessionChoice.days(lib.photos.filter { wanted.contains($0.url) })) { u in
+                    act { app.importFromCard(lib.targets, into: u) }()
+                }
+                Button("Neue Session …", action: act {
+                    app.openImport(selection: true)
+                })
+            }
             Button(DeletionPlace.label(targets.count > 1 ? Array(targets) : [photo.url], folder: lib.folder) + " (⌫)", role: .destructive,
                    action: act { app.confirmDeleteFromCard() })
         }
@@ -282,7 +296,7 @@ struct SichtenSidebar: View {
             return FileManager.default.fileExists(atPath: dcim.path) ? dcim : card
         }
         if let c = Workspace.shared.card { return c.dcim }
-        if let cand = ImportSheet.cardCandidates().first { return cand }
+        if let c = Workspace.shared.cards.first { return c }
         if app.session == nil { return lib.cardOrCullRoot }
         return nil
     }
@@ -456,6 +470,7 @@ struct CardSidebarSections: View {
         }
         .padding(.horizontal, 8)
         .task(id: "\(root.path)-\(app.sessionRevision)") { await loadTree() }
+        .task(id: "\(root.path)-\(app.sessionRevision)") { await Workspace.shared.refreshSessionChoices() }
     }
 
     private var headerTitle: String {
